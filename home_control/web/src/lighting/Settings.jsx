@@ -6,6 +6,7 @@ import { OldAppSettings } from './Import.jsx';
 import { describeMonthDay } from '../../../server/src/lighting/schedule.js';
 import { SettingsFrame, settingsPage } from '../SettingsFrame.jsx';
 import { LEARN_OPTIONS, learnHelp } from '../Learn.jsx';
+import { TimeInput } from '../TimeInput.jsx';
 
 export function Settings({ state, run, go, old, arg }) {
   const [cfg, setCfg] = useState(null);
@@ -355,10 +356,10 @@ function GroupEditor({ cfg, editing, run, onClose, onSaved }) {
                   <input id="nbri" type="number" min="1" max="100" inputMode="numeric" value={night.brightness} onChange={(e) => setNight({ ...night, brightness: e.target.value })} />
                 </Field>
                 <Field label="From" htmlFor="nfrom">
-                  <input id="nfrom" type="time" value={night.from} onChange={(e) => setNight({ ...night, from: e.target.value })} />
+                  <TimeInput id="nfrom" value={night.from} onChange={(e) => setNight({ ...night, from: e.target.value })} />
                 </Field>
                 <Field label="Until" htmlFor="nto">
-                  <input id="nto" type="time" value={night.to} onChange={(e) => setNight({ ...night, to: e.target.value })} />
+                  <TimeInput id="nto" value={night.to} onChange={(e) => setNight({ ...night, to: e.target.value })} />
                 </Field>
               </div>
             )}
@@ -431,7 +432,7 @@ function GroupEditor({ cfg, editing, run, onClose, onSaved }) {
             {awayOwn && (
               <div className="field-pair">
                 <Field label="Go off around" htmlFor="gawayoff">
-                  <input id="gawayoff" type="time" value={awayOff} onChange={(e) => setAwayOff(e.target.value)} />
+                  <TimeInput id="gawayoff" value={awayOff} onChange={(e) => setAwayOff(e.target.value)} />
                 </Field>
                 <Field label="Brightness (%)" htmlFor="gawaybri">
                   <input id="gawaybri" type="number" min="1" max="100" inputMode="numeric" value={awayBri} onChange={(e) => setAwayBri(e.target.value)} />
@@ -448,7 +449,7 @@ function GroupEditor({ cfg, editing, run, onClose, onSaved }) {
                 </Field>
                 {awayMorning && (
                   <Field label="On around" htmlFor="gawaymt">
-                    <input id="gawaymt" type="time" value={awayMorning} onChange={(e) => setAwayMorning(e.target.value)} />
+                    <TimeInput id="gawaymt" value={awayMorning} onChange={(e) => setAwayMorning(e.target.value)} />
                   </Field>
                 )}
               </div>

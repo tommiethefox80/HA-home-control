@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.18.2
+- **Fixed: the Home Assistant app on a Mac crashing when you click a time** (adding a change to a new lighting group's schedule). On a computer, every time box in Home Control is now one you type the time into: "18:30", "1830", "6:30" or just "18". The whole time is selected when you click it, so typing replaces it. The up and down arrow keys move it 5 minutes (an hour with Shift), and anything that isn't a time goes back to what it was. Phones and tablets keep their own time picker, and a new change no longer opens it by itself.
+
 ## 1.18.1
 - **Fixed: a room's humidity missing for a while after an update.** Just after the app starts, Home Assistant's list of which sensors belong to which device may not have arrived yet; the app then matched the thermometer's humidity sensor by name, which a "temp" in the device's name threw (a monitor named "Heidi And Annie's Temp Monitor"), and it didn't look again for 10 minutes. Now the name match goes by the end of the thermometer's ID, and it looks again as soon as the device list arrives.
 - Fixed: the History chart could say "Invalid time value" for a week or more in the first minute after installing, before Home Control had kept anything.

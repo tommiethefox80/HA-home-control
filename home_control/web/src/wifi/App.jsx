@@ -6,6 +6,7 @@ import { Icon, Sheet, Toggle, Field, Notice, Chips } from '../lighting/ui.jsx';
 import { goDashboard, plural, joinNames } from '../lighting/lib.js';
 import { SettingsFrame, settingsPage } from '../SettingsFrame.jsx';
 import { api, useLiveState, when, upFor, scheduleText, statusOf } from './lib.js';
+import { TimeInput } from '../TimeInput.jsx';
 
 const TABS = [
   { id: 'aps', label: 'Access points', short: 'APs', icon: 'ap' },
@@ -485,8 +486,8 @@ const NET_MODES = [
 function Times({ id, value, onChange, fromLabel = 'From', toLabel = 'To' }) {
   return (
     <div className="field-pair">
-      <Field label={fromLabel} htmlFor={`${id}-from`}><input id={`${id}-from`} type="time" value={value.from} onChange={(e) => onChange({ ...value, from: e.target.value })} /></Field>
-      <Field label={toLabel} htmlFor={`${id}-to`}><input id={`${id}-to`} type="time" value={value.to} onChange={(e) => onChange({ ...value, to: e.target.value })} /></Field>
+      <Field label={fromLabel} htmlFor={`${id}-from`}><TimeInput id={`${id}-from`} value={value.from} onChange={(e) => onChange({ ...value, from: e.target.value })} /></Field>
+      <Field label={toLabel} htmlFor={`${id}-to`}><TimeInput id={`${id}-to`} value={value.to} onChange={(e) => onChange({ ...value, to: e.target.value })} /></Field>
     </div>
   );
 }

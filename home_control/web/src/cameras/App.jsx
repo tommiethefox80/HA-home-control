@@ -5,6 +5,7 @@ import { Icon, Sheet, Toggle, Field, Notice, Chips } from '../lighting/ui.jsx';
 import { goDashboard, plural, joinNames } from '../lighting/lib.js';
 import { SettingsFrame, settingsPage } from '../SettingsFrame.jsx';
 import { api, useLiveState, clock, when, openLive, WHEN_OPTIONS, whenText } from './lib.js';
+import { TimeInput } from '../TimeInput.jsx';
 
 const TABS = [
   { id: 'cameras', label: 'Cameras', icon: 'camera' },
@@ -472,8 +473,8 @@ function Schedule({ label, value, onChange, idPrefix }) {
       </Field>
       {['times', 'away_or_times'].includes(value.when) && (
         <div className="field-pair">
-          <Field label="From" htmlFor={`${idPrefix}-from`}><input id={`${idPrefix}-from`} type="time" value={value.from} onChange={(e) => onChange({ ...value, from: e.target.value })} /></Field>
-          <Field label="Until" htmlFor={`${idPrefix}-to`}><input id={`${idPrefix}-to`} type="time" value={value.to} onChange={(e) => onChange({ ...value, to: e.target.value })} /></Field>
+          <Field label="From" htmlFor={`${idPrefix}-from`}><TimeInput id={`${idPrefix}-from`} value={value.from} onChange={(e) => onChange({ ...value, from: e.target.value })} /></Field>
+          <Field label="Until" htmlFor={`${idPrefix}-to`}><TimeInput id={`${idPrefix}-to`} value={value.to} onChange={(e) => onChange({ ...value, to: e.target.value })} /></Field>
         </div>
       )}
     </>

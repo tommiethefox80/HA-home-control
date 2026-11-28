@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, thermal, DAYS, DAY_NAMES, DAY_SHORT, nowLocal, toMin } from './lib.js';
 import { Icon, Ribbon, Stepper, Sheet } from './ui.jsx';
+import { TimeInput } from '../TimeInput.jsx';
 
 const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
 const WEEKEND = ['sat', 'sun'];
@@ -77,7 +78,7 @@ function DayEditor({ zone, schedule, day, tz, onClose, notify, rooms, schedules 
       <ul className="points">
         {points.map((p, i) => (
           <li className="point" key={i}>
-            <input type="time" value={p.time} step={300} aria-label={`Change ${i + 1} time`} onChange={(e) => update(i, { time: e.target.value })} />
+            <TimeInput value={p.time} step={300} aria-label={`Change ${i + 1} time`} onChange={(e) => update(i, { time: e.target.value })} />
             <Stepper small value={Number(p.temp)} onChange={(t) => update(i, { temp: t })} label={`change ${i + 1} temperature`} />
             <button className="icon-btn" aria-label={`Remove change at ${p.time}`} onClick={() => remove(i)}><Icon.x /></button>
           </li>

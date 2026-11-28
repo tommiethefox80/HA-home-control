@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, lightCss, warmthWord, plural } from './lib.js';
 import { Icon, Sheet, Segmented, Slider, Field, Notice, brightnessTrack, warmthTrack } from './ui.jsx';
+import { TimeInput } from '../TimeInput.jsx';
 
 // ---------- the row of scene buttons on the Lights page ----------
 
@@ -123,7 +124,7 @@ export function ScenesSettings({ cfg, state, run, reload, form, set }) {
         ))}
       </ul>
       <Field label='"Until the morning" ends at the first scheduled change after' htmlFor="morning">
-        <input id="morning" type="time" value={form.morningTime} onChange={(e) => set('morningTime', e.target.value)} />
+        <TimeInput id="morning" value={form.morningTime} onChange={(e) => set('morningTime', e.target.value)} />
       </Field>
       <details className="ha-help">
         <summary>Run a scene from Home Assistant, a dashboard or Alexa</summary>

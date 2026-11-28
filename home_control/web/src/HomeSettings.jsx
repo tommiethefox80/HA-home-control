@@ -3,6 +3,7 @@
 // to it from phone locations), the Dashboard button and Home Assistant entities. Each is its own page in the menu. Changes save as they're made.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { hcFetch } from './net.js';
+import { TimeInput } from './TimeInput.jsx';
 
 async function homeApi(method = 'GET', body) {
   const r = await hcFetch('api/house', { method, cache: 'no-store', headers: body ? { 'content-type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
@@ -102,8 +103,8 @@ function AwayDefaults({ away, busy, put }) {
           <div className="home-pair">
             <label className="home-field">
               <span>Go off around</span>
-              <input type="time" value={v.off} disabled={busy} onChange={(e) => setV({ ...v, off: e.target.value })}
-                onBlur={() => { if (v.off && v.off !== l.offTime) put({ away: { lighting: { offTime: v.off } } }); }} />
+              <TimeInput value={v.off} disabled={busy} onChange={(e) => setV({ ...v, off: e.target.value })}
+                onBlur={(e) => { const t = e.target.value; if (t && t !== l.offTime) put({ away: { lighting: { offTime: t } } }); }} />
             </label>
             <label className="home-field">
               <span>Brightness (%)</span>
@@ -126,8 +127,8 @@ function AwayDefaults({ away, busy, put }) {
           {l.morning && (
             <label className="home-field home-narrow">
               <span>On around</span>
-              <input type="time" value={v.morning} disabled={busy} onChange={(e) => setV({ ...v, morning: e.target.value })}
-                onBlur={() => { if (v.morning && v.morning !== l.morning) put({ away: { lighting: { morning: v.morning } } }); }} />
+              <TimeInput value={v.morning} disabled={busy} onChange={(e) => setV({ ...v, morning: e.target.value })}
+                onBlur={(e) => { const t = e.target.value; if (t && t !== l.morning) put({ away: { lighting: { morning: t } } }); }} />
             </label>
           )}
           <small className="home-after">

@@ -7,6 +7,7 @@ import { goDashboard } from '../lighting/lib.js';
 import { SettingsFrame, settingsPage } from '../SettingsFrame.jsx';
 import { api, useLiveState, clock, when, span, dayWord, money, pence, kwh, hoursText, BAND, watts } from './lib.js';
 import { useScrub } from '../scrub.js';
+import { TimeInput } from '../TimeInput.jsx';
 
 const TABS = [
   { id: 'today', label: 'Today', icon: 'bolt' },
@@ -389,7 +390,7 @@ function Car({ state, run }) {
               <select value={ev.ready.value} onChange={(e) => set('ready', e.target.value)}>
                 {ev.ready.options.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
-            ) : <input type="time" value={ev.ready.value} onChange={(e) => e.target.value && set('ready', e.target.value)} />}
+            ) : <TimeInput value={ev.ready.value} onChange={(e) => e.target.value && set('ready', e.target.value)} />}
           </label>
         )}
         {ev.smart != null && <Toggle label="Smart charging" checked={ev.smart} onChange={(v) => set('smart', v)} />}
@@ -505,7 +506,7 @@ function PlanSheet({ plan, opts, onClose, onSave, onDelete }) {
             {LENGTHS.map((m) => <option key={m} value={m}>{hoursText(m)}</option>)}
           </select>
         </Field>
-        <Field label="Done by" htmlFor="en-pl-by"><input id="en-pl-by" type="time" value={v.by} onChange={(e) => setV({ ...v, by: e.target.value })} /></Field>
+        <Field label="Done by" htmlFor="en-pl-by"><TimeInput id="en-pl-by" value={v.by} onChange={(e) => setV({ ...v, by: e.target.value })} /></Field>
       </div>
       <Chips label="How" value={v.together ? 'one' : 'split'} onChange={(x) => setV({ ...v, together: x === 'one' })}
         options={[{ value: 'one', label: 'In one go' }, { value: 'split', label: 'Can be split up' }]} />

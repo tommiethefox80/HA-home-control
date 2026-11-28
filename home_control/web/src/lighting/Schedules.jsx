@@ -5,6 +5,7 @@ import {
   DAY_NAMES, DAY_SHORT, addDays, startOfWeek, daySegments, normalizeDay, suggestNewTime, describeWhen, emptyWeek,
   timeToMinutes, pointMinute,
 } from '../../../server/src/lighting/schedule.js';
+import { TimeInput } from '../TimeInput.jsx';
 
 export function Schedules({ state, run, go, groupId }) {
   const [schedules, setSchedules] = useState(null);
@@ -129,7 +130,8 @@ function DayEditor({ g, groups, day, schedules, state, onClose, onSaved, run }) 
     requestAnimationFrame(() => {
       const el = listRef.current?.querySelector(`[data-point="${key}"]`);
       el?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-      if (focusTime) el?.querySelector('input[type="time"]')?.focus({ preventScroll: true });
+      // (on a computer, ready to type the time; a phone's own time picker isn't opened by itself)
+      if (focusTime) el?.querySelector('input[data-time-text]')?.focus({ preventScroll: true });
     });
     clearTimeout(flash.t);
     flash.t = setTimeout(() => setMoved(null), 1400);
@@ -259,7 +261,7 @@ function PointRow({ p, index, dimmable, ct, flash, onChange, onTimeDone, onRemov
           {when === 'time' ? (
             <>
               <label className="sr-only" htmlFor={`${id}-time`}>Time</label>
-              <input id={`${id}-time`} type="time" value={p.time || ''} step="60" onChange={(e) => onChange({ time: e.target.value })} onBlur={onTimeDone} required />
+              <TimeInput id={`${id}-time`} value={p.time || ''} step={60} onChange={(e) => onChange({ time: e.target.value })} onBlur={onTimeDone} required />
             </>
           ) : (
             <>

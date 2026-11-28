@@ -51,6 +51,8 @@ Lighting Control's own "Away automatically" setting isn't brought across, becaus
 
 Heating's settings are saved with **Save settings**; if you leave Heating's settings without pressing it, the changes are saved for you. Everywhere else, changes save as you make them.
 
+**Times** (in schedules and settings): on a phone or tablet, tap one for your device's own time picker. On a computer, type it: "18:30", "1830", "6:30" or just "18" (the whole time is selected when you click it, so typing replaces it). The up and down arrow keys move it 5 minutes, or an hour with Shift. (The Home Assistant app on a Mac could crash opening its own time picker.)
+
 ### General
 
 - **What it looks after.** A switch for **Heating**, **Lighting**, **Cameras** and **Wi-Fi** (the last two start off). Turn one off if something else looks after it (another heating app, Hue's own schedules, automations). Turning it off asks first, then:
