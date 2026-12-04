@@ -387,12 +387,16 @@ await step('Home Assistant can run a scene and change the mode with an event', a
 });
 
 await step('a seasonal schedule sleeps outside its dates', async () => {
-  await app('PUT', '/api/lighting/groups/christmas-lights', { name: 'Christmas lights', devices: ['switch.christmas_tree_plug', 'switch.garden_festoon_socket'], season: { from: '12-01', to: '01-06' } });
+  // (a season starting some weeks from today, whatever today is: in December a Christmas season is awake)
+  const today = new Date();
+  const md = (d) => `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const from = new Date(+today + 86400000 * 40);
+  await app('PUT', '/api/lighting/groups/christmas-lights', { name: 'Christmas lights', devices: ['switch.christmas_tree_plug', 'switch.garden_festoon_socket'], season: { from: md(from), to: md(new Date(+today + 86400000 * 75)) } });
   await app('POST', '/api/lighting/groups/christmas-lights/resume');
   await sleep(1000);
   let g = await group('christmas-lights');
   assert.equal(g.source, 'none');
-  assert.match(g.status.text, /^Schedule sleeping until 1 December/);
+  assert.match(g.status.text, new RegExp(`^Schedule sleeping until ${from.getDate()} ${from.toLocaleString('en-GB', { month: 'long' })}`));
   assert.equal(g.season.active, false);
   await mock('POST', '/reset-calls');
   await mock('POST', '/human', { entity: 'switch.christmas_tree_plug', on: true });
@@ -400,8 +404,6 @@ await step('a seasonal schedule sleeps outside its dates', async () => {
   assert.equal((await mock('GET', '/calls')).filter((c) => JSON.stringify(c.data).includes('christmas')).length, 0, 'left alone');
   assert.equal((await group('christmas-lights')).override, null, 'no hold needed: it is not being managed');
   // a season that includes today wakes the schedule up
-  const today = new Date();
-  const md = (d) => `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   await app('PUT', '/api/lighting/groups/christmas-lights', { name: 'Christmas lights', devices: ['switch.christmas_tree_plug', 'switch.garden_festoon_socket'], season: { from: md(new Date(today - 86400000 * 3)), to: md(new Date(+today + 86400000 * 3)) } });
   await sleep(1000);
   g = await group('christmas-lights');

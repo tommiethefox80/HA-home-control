@@ -1,7 +1,8 @@
 // Energy: API, live state, and words for prices, money and times.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback } from 'react';
 import { zonedParts, minutesToTime } from '../../../server/src/lighting/schedule.js';
 import { hcFetch } from '../net.js';
+import { useLive } from '../live.js';
 
 export async function api(method, path, body) {
   let res;
@@ -20,34 +21,10 @@ export async function api(method, path, body) {
   return data;
 }
 
-/** Live state over Server-Sent Events, falling back to polling. */
+/** Live state (Server-Sent Events, kept alive through sleep and the background; polling if it can't connect). */
 export function useLiveState() {
-  const [state, setState] = useState(null);
-  const [link, setLink] = useState('connecting');
-  const pollRef = useRef(null);
-  useEffect(() => {
-    let es = null; let stopped = false; let failures = 0; let retry = null;
-    const poll = async () => { try { setState(await api('GET', 'state')); setLink('polling'); } catch { setLink('down'); } };
-    const startPolling = () => {
-      if (pollRef.current) return;
-      poll();
-      pollRef.current = setInterval(poll, 10000);
-      retry = setTimeout(open, 60000);
-    };
-    const stopPolling = () => { clearInterval(pollRef.current); pollRef.current = null; };
-    function open() {
-      if (stopped || typeof EventSource === 'undefined') return startPolling();
-      try { es = new EventSource('api/energy/live'); } catch { return startPolling(); }
-      es.addEventListener('state', (ev) => {
-        failures = 0; stopPolling(); setLink('live');
-        try { setState(JSON.parse(ev.data)); } catch { /* ignore */ }
-      });
-      es.onerror = () => { failures++; if (failures >= 2) { es.close(); es = null; startPolling(); } };
-    }
-    open();
-    return () => { stopped = true; es?.close(); stopPolling(); clearTimeout(retry); };
-  }, []);
-  const replace = useCallback((s) => { if (s && 'rates' in s && 'plans' in s) setState((cur) => ({ ...cur, ...s })); }, []);
+  const { state, setState, link } = useLive('api/energy/live', () => api('GET', 'state'), { pollMs: 10000 });
+  const replace = useCallback((s) => { if (s && 'rates' in s && 'plans' in s) setState((cur) => ({ ...cur, ...s })); }, [setState]);
   return { state, link, replace };
 }
 

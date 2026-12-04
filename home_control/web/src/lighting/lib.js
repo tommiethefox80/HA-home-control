@@ -1,7 +1,8 @@
 // API, live state, time formatting and the "light as colour" scale.
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useCallback } from 'react';
 import { zonedParts, minutesToTime } from '../../../server/src/lighting/schedule.js';
 import { hcFetch } from '../net.js';
+import { useLive } from '../live.js';
 
 // ---------- API (relative URLs: ingress serves us under a random prefix) ----------
 
@@ -22,43 +23,10 @@ export async function api(method, path, body) {
   return data;
 }
 
-/** Live state over Server-Sent Events, falling back to polling every 5 s if SSE fails. */
+/** Live state (Server-Sent Events, kept alive through sleep and the background; polling if it can't connect). */
 export function useLiveState() {
-  const [state, setState] = useState(null);
-  const [link, setLink] = useState('connecting'); // 'live' | 'polling' | 'connecting' | 'down'
-  const pollRef = useRef(null);
-
-  useEffect(() => {
-    let es = null; let stopped = false; let retrySse = null; let failures = 0;
-    const poll = async () => {
-      try { setState(await api('GET', 'state')); setLink('polling'); } catch { setLink('down'); }
-    };
-    const startPolling = () => {
-      if (pollRef.current) return;
-      poll();
-      pollRef.current = setInterval(poll, 5000);
-      retrySse = setTimeout(openSse, 60000);
-    };
-    const stopPolling = () => { clearInterval(pollRef.current); pollRef.current = null; };
-    function openSse() {
-      if (stopped || typeof EventSource === 'undefined') return startPolling();
-      try { es = new EventSource('api/lighting/events'); } catch { return startPolling(); }
-      es.addEventListener('state', (ev) => {
-        failures = 0;
-        stopPolling();
-        setLink('live');
-        try { setState(JSON.parse(ev.data)); } catch { /* ignore */ }
-      });
-      es.onerror = () => {
-        failures++;
-        if (failures >= 2) { es.close(); es = null; startPolling(); }
-      };
-    }
-    openSse();
-    return () => { stopped = true; es?.close(); stopPolling(); clearTimeout(retrySse); };
-  }, []);
-
-  const replace = useCallback((s) => { if (s && s.groups) setState(s); }, []);
+  const { state, setState, link } = useLive('api/lighting/events', () => api('GET', 'state'), { pollMs: 5000 });
+  const replace = useCallback((s) => { if (s && s.groups) setState(s); }, [setState]);
   return { state, link, replace };
 }
 

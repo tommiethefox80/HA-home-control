@@ -37,7 +37,7 @@ export function createEnergy({ client, dataDir, log, house }) {
       for (const res of clients) res.write(payload);
     }, wait);
   });
-  setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 25000);
+  setInterval(() => { for (const res of clients) res.write('event: ping\ndata: 1\n\n'); }, 25000); // (a named event, so the page can tell the connection's alive)
 
   const send = (res, status, body) => {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });

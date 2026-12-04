@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.18.3
+- **Fixed: a light switched on or off outside Home Control not showing on the Lights page.** Home Control saw the change, but the page's live connection could go quiet without closing when the phone or Mac slept, or the Home Assistant app was in the background, so the page stopped updating until it was reloaded. Now the page catches up as soon as it's back in view, and otherwise reconnects within about a minute and a half of hearing nothing. The same goes for the Energy, Cameras and Wi-Fi pages (Heating already did this).
+
 ## 1.18.2
 - **Fixed: the Home Assistant app on a Mac crashing when you click a time** (adding a change to a new lighting group's schedule). On a computer, every time box in Home Control is now one you type the time into: "18:30", "1830", "6:30" or just "18". The whole time is selected when you click it, so typing replaces it. The up and down arrow keys move it 5 minutes (an hour with Shift), and anything that isn't a time goes back to what it was. Phones and tablets keep their own time picker, and a new change no longer opens it by itself.
 
