@@ -19,7 +19,7 @@ const STANDING = 0.5361; const GAS_STANDING = 0.3104; const GAS_RATE = 0.0598;
 const CODES = { iog: 'E-1R-INTELLI-VAR-24-10-29-N', agile: 'E-1R-AGILE-24-10-01-N', flat: 'E-1R-VAR-22-11-01-N' };
 
 export function createOctopus({ states, fireEvent, publicState, nowIso, TZ }) {
-  const o = { on: false, tariff: 'iog', homeMini: true, gas: true, ev: true, dashboard: true, tomorrow: null, dispatches: [], completed: [] };
+  const o = { on: false, tariff: 'iog', homeMini: true, gas: true, ev: true, dashboard: true, history: false, tomorrow: null, dispatches: [], completed: [] };
   const iso = (t) => new Date(t).toISOString();
   const dayStart = (t) => { const d = localDate(t, TZ); return zonedToUtc(d.year, d.month, d.day, 0, TZ); };
   const nextDay = (t) => { const d = addDays(localDate(t, TZ), 1); return zonedToUtc(d.year, d.month, d.day, 0, TZ); };
@@ -191,7 +191,7 @@ export function createOctopus({ states, fireEvent, publicState, nowIso, TZ }) {
     return {
       energy_sources: [
         { type: 'grid', flow_from: [{ stat_energy_from: ELEC, stat_cost: ELEC_COST, entity_energy_price: null, number_energy_price: null }], flow_to: [], cost_adjustment_day: 0 },
-        ...(o.gas ? [{ type: 'gas', stat_energy_from: GAS, stat_cost: GAS_COST, entity_energy_price: null, number_energy_price: null }] : []),
+        ...(o.gas ? [{ type: 'gas', stat_energy_from: GAS, stat_cost: GAS_COST, entity_energy_price: o.history ? `sensor.${G}_current_rate` : null, number_energy_price: null }] : []),
       ],
       device_consumption: [{ stat_consumption: 'sensor.ev_charger_energy', name: 'Car charger' }, { stat_consumption: 'sensor.dishwasher_energy', name: null }, { stat_consumption: 'sensor.kettle_energy', name: null }],
     };
@@ -210,11 +210,34 @@ export function createOctopus({ states, fireEvent, publicState, nowIso, TZ }) {
     return null;
   }
 
+  // a year and more of gas, day by day, from a made-up winter (Insights → Gas this winter): 9 kWh a
+  // day of hot water and cooking, and 3.5 kWh for each degree a day averages below 15.5° last
+  // winter, 3.15 this winter. The outside temperature: a weather station's sensor, with statistics.
+  const OUT = 'sensor.weather_station_temperature';
+  const seasonStart = (t) => { const d = new Date(t); const y = d.getUTCMonth() >= 9 ? d.getUTCFullYear() : d.getUTCFullYear() - 1; return Date.UTC(y, 9, 1); };
+  function histOut(t) {
+    const d = new Date(t); const doy = (t - Date.UTC(d.getUTCFullYear(), 0, 1)) / 86400000;
+    return 10.5 - 7.5 * Math.cos((2 * Math.PI * (doy - 15)) / 365) + 2.5 * Math.sin(Math.floor(t / 86400000) * 1.7);
+  }
+  function histGas(t) {
+    const k = t >= seasonStart(Date.now()) ? 3.15 : 3.5;
+    return 9 + k * Math.max(0, 15.5 - histOut(t));
+  }
+
   function statistics(m) {
     const now = Date.now();
     const start = Date.parse(m.start_time); const end = Math.min(Date.parse(m.end_time || nowIso()), now);
     const out = {};
     for (const id of m.statistic_ids || []) {
+      if (o.on && o.history && m.period === 'day' && (id === GAS || id === OUT)) {
+        const rows = [];
+        for (let t = dayStart(start); t < end; t = nextDay(t)) {
+          if (t >= dayStart(now)) continue; // (today isn't over)
+          rows.push(id === OUT ? { start: t, end: nextDay(t), mean: Math.round(histOut(t + 12 * H) * 100) / 100 } : { start: t, end: nextDay(t), change: Math.round(histGas(t + 12 * H) * 1000) / 1000 });
+        }
+        out[id] = rows;
+        continue;
+      }
       if (!o.on || slotValue(id, now, now) == null) continue;
       const rows = [];
       const periodEnd = (t) => (m.period === 'day' ? nextDay(t) : m.period === 'hour' ? t + H : t + 5 * 60000);
@@ -247,7 +270,8 @@ export function createOctopus({ states, fireEvent, publicState, nowIso, TZ }) {
 
   /** POST /octopus: { on, tariff, homeMini, gas, ev, dashboard, tomorrow, dispatchNow } */
   function control(body) {
-    for (const k of ['on', 'homeMini', 'gas', 'ev', 'dashboard']) if (typeof body[k] === 'boolean') o[k] = body[k];
+    for (const k of ['on', 'homeMini', 'gas', 'ev', 'dashboard', 'history']) if (typeof body[k] === 'boolean') o[k] = body[k];
+    if (o.on && o.history) set(OUT, Math.round(histOut(Date.now()) * 10) / 10, { device_class: 'temperature', state_class: 'measurement', unit_of_measurement: '°C', friendly_name: 'Weather station temperature' });
     if (body.tariff) o.tariff = body.tariff;
     if ('tomorrow' in body) o.tomorrow = body.tomorrow;
     if (body.on || body.replan) planDispatches();

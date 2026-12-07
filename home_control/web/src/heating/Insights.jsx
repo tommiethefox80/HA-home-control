@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, deg, fmtTime } from './lib.js';
 import { useScrub } from '../scrub.js';
 import { DampCheck } from './Humidity.jsx';
+import { GasCheck, ThermoCheck } from './Gas.jsx';
 
 // ---------- formatting ----------
 const sym = (u) => ({ GBP: '£', EUR: '€', USD: '$' }[u] ?? '');
@@ -158,6 +159,8 @@ export default function Insights({ state }) {
         </section>
       </div>
 
+      <GasCheck />
+
       <section className="chart-card">
         <div className="chart-head">
           <h2>Gas cost per day</h2>
@@ -231,6 +234,7 @@ export default function Insights({ state }) {
       </section>
 
       <DampCheck state={state} />
+      <ThermoCheck state={state} />
       <RoomHeat />
       <PredictionCheck tz={state.timeZone} />
     </>

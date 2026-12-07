@@ -347,6 +347,11 @@ function RoomSheet({ z, state, onClose, notify }) {
         {z.trvs.length === 0 && <li><span>No radiators linked</span></li>}
       </ul>
       {z.sensor && <p className="lede" style={{ marginTop: 10 }}>The room’s temperature comes from the thermometer. The radiators’ own readings, taken right next to them, are shown for comparison.</p>}
+      {z.thermoCheck?.offset != null && Math.abs(z.thermoCheck.offset) >= 0.5 && (
+        z.thermoCheck.using === 'thermometer'
+          ? <p className="lede" style={{ marginTop: 6 }}>With the radiator off, its valve{z.trvs.length > 1 ? 's read' : ' reads'} about {Math.abs(z.thermoCheck.offset)}° {z.thermoCheck.offset < 0 ? 'lower' : 'higher'} than the thermometer. If the thermometer stops reporting, that's allowed for.</p>
+          : <p className="lede" style={{ marginTop: 10 }}>The room goes by its radiator valve{z.trvs.length > 1 ? 's' : ''}, which read{z.trvs.length > 1 ? '' : 's'} about {Math.abs(z.thermoCheck.offset)}° {z.thermoCheck.offset < 0 ? 'lower' : 'higher'} than {z.thermoCheck.refName} with the radiator off{Math.abs(z.thermoCheck.offset) >= 1 ? `, so it's kept about ${Math.max(1, Math.round(Math.abs(z.thermoCheck.offset)))}° ${z.thermoCheck.offset < 0 ? 'warmer' : 'cooler'} than its schedule` : ''}. <a href={`#/settings/rooms/${z.id}`}>Choose its thermometer</a></p>
+      )}
     </Sheet>
   );
 }

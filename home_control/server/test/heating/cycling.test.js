@@ -1,4 +1,4 @@
-// The boiler switching on and off for a minute at a time (found in Tom's log, 7 Dec):
+// The boiler switching on and off for a minute at a time (found in a real house's log, 7 Dec):
 // warming early stopping itself when a reading went up 0.1°, the radiators of the rooms it was
 // heating being shut while the boiler ran its minimum, and Fire rooms together trying to join a
 // room paused for an open window several times a second.

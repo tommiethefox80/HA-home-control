@@ -569,3 +569,11 @@ td.v-fine { color: var(--ok); }
 .ln-cold { stroke: var(--c-cold); stroke-dasharray: 6 4; }
 .ln-mould { stroke: var(--warn); stroke-width: 1.5; stroke-dasharray: 3 4; opacity: .8; }
 .dot-hum { fill: var(--c-hum); } .dot-cold { fill: var(--c-cold); }
+
+/* ---------- gas this winter ---------- */
+.gas-card .sub-h { font-size: .95rem; margin: 14px 0 6px; }
+.week-bars { display: block; max-width: 100%; height: auto; margin-bottom: 6px; }
+.week-bars .axis-label { font-size: 11px; fill: var(--ink-2); }
+.week-bars .axis-label.tone-good { fill: var(--ok); }
+.week-bars .axis-label.tone-bad { fill: var(--danger); }
+.muted-src { font-size: .8rem; overflow-wrap: anywhere; }

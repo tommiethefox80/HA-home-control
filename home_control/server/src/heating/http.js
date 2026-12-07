@@ -12,6 +12,7 @@ import { PredictionLog } from './predictions.js';
 import { HeatLossWatch } from './heatloss.js';
 import { LongLog, buildHistory } from './longlog.js';
 import { findHumidity, isHumiditySensor } from './humidity.js';
+import { loadGasReport } from './gas.js';
 
 export function createHeating({ client, dataDir, log, lightingSummary = () => null, restBase = null, token = null }) {
   const store = new Store(dataDir);
@@ -34,6 +35,7 @@ export function createHeating({ client, dataDir, log, lightingSummary = () => nu
   let roomStatsCache = { at: 0, data: null };
   let todayCache = { at: 0, hours: 0, data: null };
   let historyCache = { at: 0, key: '', data: null };
+  let gasCache = { at: 0, data: null };
 
   function extras() {
     const s = store.data.settings;
@@ -153,6 +155,14 @@ export function createHeating({ client, dataDir, log, lightingSummary = () => nu
       if (p === '/api/insights/predictions' && req.method === 'GET') {
         return json(res, 200, engine.predictionLog.summary(store.data.zones.filter((z) => z.enabled).map((z) => ({ id: z.id, name: z.name })))), true;
       }
+      // gas and cost: this winter against last winter at the same temperatures (a year of statistics, so kept for 30 minutes)
+      if (p === '/api/insights/gas' && req.method === 'GET') {
+        if (!gasCache.data || Date.now() - gasCache.at > 30 * 60000 || url.searchParams.has('fresh')) {
+          try { gasCache = { at: Date.now(), data: await loadGasReport(engine) }; }
+          catch (e) { return json(res, 200, { error: `Couldn't read the gas figures from Home Assistant: ${e.message}` }), true; }
+        }
+        return json(res, 200, gasCache.data), true;
+      }
       if (p === '/api/insights' && req.method === 'GET') {
         if (!insightsCache.data || Date.now() - insightsCache.at > 5 * 60000 || url.searchParams.has('fresh')) {
           insightsCache = { at: Date.now(), data: await buildInsights(engine, { days: 30 }) };
@@ -214,7 +224,7 @@ export function createHeating({ client, dataDir, log, lightingSummary = () => nu
         || route('PUT', /^\/api\/zones\/([\w-]+)\/schedule$/) || route('POST', /^\/api\/zones\/([\w-]+)\/override$/)
         || route('DELETE', /^\/api\/zones\/([\w-]+)\/override$/) || route('DELETE', /^\/api\/zones\/([\w-]+)\/learn$/)
         || route('DELETE', /^\/api\/zones\/([\w-]+)\/window$/) || route('POST', '/api/boost') || route('DELETE', '/api/boost')
-        || route('POST', '/api/notify/test') || route('POST', '/api/childlock') || route('POST', /^\/api\/heatloss\/([\w-]+)\/dismiss$/);
+        || route('POST', '/api/notify/test') || route('POST', '/api/childlock') || route('POST', /^\/api\/heatloss\/([\w-]+)\/dismiss$/) || route('POST', /^\/api\/thermo\/([\w-]+)\/dismiss$/);
       if (!known) return false;
       if (engine.disabled && (/^\/api\/(mode|boost|childlock|notify\/test)$/.test(p) || /\/override$/.test(p))) {
         return json(res, 409, { error: 'Heating is turned off in Home Control\'s settings.' }), true;
@@ -234,6 +244,7 @@ export function createHeating({ client, dataDir, log, lightingSummary = () => nu
       else if (p === '/api/boost' && req.method === 'POST') engine.boostHouse(body);
       else if (p === '/api/boost' && req.method === 'DELETE') engine.stopHouseBoost();
       else if ((m = p.match(/^\/api\/heatloss\/([\w-]+)\/dismiss$/)) && req.method === 'POST') engine.dismissHeatLoss(m[1]);
+      else if ((m = p.match(/^\/api\/thermo\/([\w-]+)\/dismiss$/)) && req.method === 'POST') engine.dismissThermo(m[1]);
       else if (p === '/api/notify/test' && req.method === 'POST') engine.sendTestAlert(String(body.which));
       else if (p === '/api/childlock' && req.method === 'POST') await engine.setChildLock(body.all ? 'all' : [String(body.entity_id || '')], !!body.on);
 

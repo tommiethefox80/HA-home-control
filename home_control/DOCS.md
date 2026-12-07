@@ -249,6 +249,7 @@ A card above the rooms appears only when something needs looking at:
 - a room that has been calling for heat for over an hour without warming (a cold radiator, an airlock, or a stuck valve);
 - a radiator valve that's offline, or whose battery is at 20% or less;
 - a room thermometer that's stopped reporting (see [A thermometer that stops reporting](#a-thermometer-that-stops-reporting));
+- a room going by its radiator valves when they read a degree or more off a thermometer that's in the room (see [Radiator valves against the room's thermometer](#radiator-valves-against-the-rooms-thermometer)), with a link to choose the room's thermometer, or Dismiss;
 - the boiler control being offline, or the boiler not reporting that it's heating 10 minutes after being asked;
 - **Hive (or whichever integration your radiators and boiler use) not working in Home Assistant** (see below), first, with a button to open it in Home Assistant.
 
@@ -281,6 +282,14 @@ So Home Control watches when each room's thermometer last reported. Home Assista
 Meanwhile the room goes by its radiators' own readings (the default; they read a little warm, being next to the radiator, so it heats a little less), or has its heating turned off (frost protection) if you choose that in the same place. A room with no readings from its radiators has its heating turned off either way. It's under **Needs attention** (and on the dashboard card), on the room's card, on its page (with what to check, and a link to choose another thermometer), in Activity, and in Home Assistant's notifications (turn that off, or turn on a phone alert, in Settings → Heating → Phone alerts). Nothing is learned from the radiators' readings meanwhile, and open-window detection waits.
 
 As soon as the thermometer reports again, the room goes back to it, and the notification clears. To get one reporting again, press its button to wake it; for Zigbee, *Last seen* on its device page in Home Assistant says when it was last heard. A battery sensor talks through a nearby mains-powered Zigbee device (a plug or bulb), so one losing power (a bulb switched off at the wall) can cut it off.
+
+### Radiator valves against the room's thermometer
+
+A radiator valve measures right beside its radiator, so it often reads colder than the room while the radiator's off (a cold window or floor beside it) and warmer while it's hot. A room that goes by its valves can then be kept a degree or two warmer than its schedule, and heat at night when it's already warm, without anyone knowing.
+
+So Home Control compares them with a thermometer in the room: the room's own, or, for a room going by its valves, a temperature sensor that seems to be in it by name (one sharing a word with the room's or its valves' names, like "Heidi And Annie's Temp Monitor" for "Heidi & Annie Room"; not outside, a car's, a computer's or a network device's). Every 10 minutes, once the room's radiator has been off for 45 minutes, it notes the difference. After three hours of that over at least half a day (from the last week), the room's page and **Insights → Radiator valves against the room's thermometer** say how far off the valves read. A room going by valves that read a degree or more off is under **Needs attention**, with a link to choose its thermometer (or Dismiss, to leave it going by its valves).
+
+For a room going by its thermometer, the difference is used if the thermometer stops reporting: the room then goes by its valves with that allowed for, so a valve that reads 2° low doesn't have the room heated 2° warmer meanwhile.
 
 ### Changes made on a radiator
 
@@ -338,7 +347,7 @@ Tap a room's name under the chart to pick it out (tap again to show all). Tap or
 
 Room temperatures and boiler runs come from Home Assistant's history, so the chart fills in straight away. Targets are recorded by the add-on from when it's installed; before that the chart shows the schedule. Your choice of range is remembered on each device.
 
-Pick the gas cost sensor and the outside temperature in **Settings → Heating → Gas cost and outside**, or leave them on **Find automatically**. Any sensor that counts today's cost and resets at midnight works, such as Octopus Energy's "Current Accumulative Cost Gas". For outside, use a weather entity or an outdoor thermometer.
+Pick the gas cost sensor and the outside temperature in **Settings → Heating → Gas cost and outside**, or leave them on **Find automatically**. Any sensor that counts today's cost and resets at midnight works, such as Octopus Energy's "Current Accumulative Cost Gas". For outside, use a weather entity or an outdoor thermometer. Found automatically, it's an outdoor thermometer that's reading now (never a car's own outside temperature, which is wherever the car is), else a weather entity.
 
 ## Humidity and damp
 
@@ -365,13 +374,25 @@ When updating, the last 10 days of each room's humidity are filled in from Home 
 
 ## Insights
 
-The **Insights** tab shows the last 30 days:
+**Gas this winter**, at the top, compares this winter's gas with last winter's at the same outside temperatures, from the gas meter in Home Assistant's **Energy dashboard** (Settings → Dashboards → Energy → Gas consumption) and the outside temperature's statistics:
+
+- **This winter so far** (since 1 October), the **last 4 weeks** and the **last 7 days**: the gas used and roughly what it cost at today's price, and how that compares with last winter at the same temperatures: "about the same" within 5% (the weather and who's home move it that much), or how much less or more.
+- A chart of the last 8 weeks, each beside what last winter would have used for that week's weather (or as a table).
+- **Hot water and cooking**: what a summer day uses, the part of the gas that isn't heating.
+- **An hour of the boiler**: the gas (and money) an hour of firing burns, from the last 30 days.
+- **Last winter**, October to April, in total.
+- **Each room's share of the heating** over the last 7 days: each day's gas beyond hot water and cooking, shared by how long each room asked for heat.
+
+How it compares: last winter's heating days (under 12° outside, with the heating on) give how much gas a day takes for how cold it is, as a straight line (so much a day, plus so much for each degree the day averages below 15.5°). This winter's heating days are set against that line, so a colder week doesn't look like a worse one. Away days (and the two after) aren't counted, nor days using hardly any gas. It needs a month of last winter's readings; Octopus Energy's figures arrive a day or so late. The outside temperature needs a history: a temperature sensor, or a weather service with its own temperature sensor (OpenWeatherMap has one; Met.no doesn't), chosen in **Settings → Heating → Gas cost and outside** or found automatically.
+
+The rest of the tab shows the last 30 days:
 
 - **Gas, last 7 days**, compared with the 7 days before.
 - **Gas cost per day** as a bar chart. Costs come from Home Assistant's long-term statistics, so the history is there from the day you install.
 - **Cost per cold degree.** A day's cold degrees are how far its average outside temperature fell below 15.5°. Dividing the cost by them takes the weather out, so a cold week doesn't look like a bad week. Weather entities only keep about 10 days of history, so this fills in over time (an outdoor thermometer sensor gives the full 30 days).
 - **Boiler hours**, compared week to week once both weeks are recorded.
 - **Damp and condensation**: for rooms with a humidity sensor, see [Humidity and damp](#humidity-and-damp).
+- **Radiator valves against the room's thermometer**: how far each room's valves read off its thermometer with the radiator off, see [Radiator valves against the room's thermometer](#radiator-valves-against-the-rooms-thermometer).
 - **Rooms compared**: how fast each room warms, how much it overshoots, how early it now stops, how long it spent heating over the last week, and its average temperature. Useful for spotting a radiator that needs bleeding.
 - **How good the predictions are**: see [When each room heats next](#when-each-room-heats-next).
 - **How each room holds its heat**, from the last week of room, outside and boiler history in Home Assistant (so it has figures from the first day):

@@ -107,7 +107,7 @@ function Attention({ items, notify }) {
   if (!items?.length) return null;
   const dismiss = async (a) => {
     setBusy(a.key);
-    try { await api(`${a.dismiss}/dismiss`, 'POST'); notify(`Hidden until ${a.room || 'it'} is back to normal`); }
+    try { await api(`${a.dismiss}/dismiss`, 'POST'); notify(a.dismissText || `Hidden until ${a.room || 'it'} is back to normal`); }
     catch (e) { notify(e.message, true); }
     setBusy(null);
   };
@@ -121,9 +121,10 @@ function Attention({ items, notify }) {
             {a.href && (
               <button type="button" className="btn link att-dismiss" onClick={() => goToHA(a.href)}>{a.hrefText || 'Open in Home Assistant'}</button>
             )}
+            {a.link && <a className="btn link att-dismiss" href={a.link}>{a.linkText || 'Open'}</a>}
             {a.dismiss && (
               <button type="button" className="btn link att-dismiss" disabled={busy === a.key} onClick={() => dismiss(a)}
-                title="Hide this until the room is back to its usual. It shows again if it starts losing heat faster after that.">Dismiss</button>
+                title={a.dismissText ? 'Hide this' : 'Hide this until the room is back to its usual. It shows again if it starts losing heat faster after that.'}>Dismiss</button>
             )}
           </li>
         ))}

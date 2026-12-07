@@ -117,10 +117,24 @@ export function detectCostEntity(ha) {
   return best?.id || null;
 }
 
+// A car's own outside temperature (Škoda, BMW, Tesla…) is wherever the car is, or unknown while
+// it's asleep: never the house's.
+const CAR_PLATFORMS = new Set(['myskoda', 'skodaconnect', 'volkswagencarnet', 'volkswagen_we_connect_id', 'audiconnect', 'bmw_connected_drive',
+  'mini_connected', 'tesla_fleet', 'teslemetry', 'tessie', 'tesla_custom', 'renault', 'kia_uvo', 'hyundai_kia_connect', 'mercedes_me',
+  'mbapi2020', 'polestar_api', 'volvo', 'volvooncall', 'nissan_leaf', 'toyota', 'ford', 'fordpass', 'mg_saic', 'peugeot', 'stellantis_vehicles',
+  'jlrincontrol', 'subaru', 'mazda', 'honda', 'smart', 'porsche', 'porscheconnect', 'cupra', 'seat', 'zoe']);
+const CAR_WORDS = /(^|[^a-z])(car|vehicle|van|skoda|kodiaq|octavia|enyaq|tesla|bmw|audi|mercedes|polestar|volvo|nissan|leaf|toyota|kia|hyundai|ioniq|renault|peugeot|vauxhall|ford|jaguar|porsche|cupra)([^a-z]|$)/i;
+export function isCarSensor(ha, id) {
+  const st = ha.get?.(id) || ha.states?.get(id);
+  if (CAR_PLATFORMS.has(ha.entityInfo?.(id)?.platform)) return true;
+  return CAR_WORDS.test(`${id} ${st?.attributes?.friendly_name || ''}`);
+}
+
 export function detectOutsideEntity(ha) {
   let weather = null;
   for (const s of ha.states.values()) {
-    if (s.entity_id.startsWith('sensor.') && s.attributes?.device_class === 'temperature' && /outside|outdoor|external/i.test(s.entity_id + (s.attributes.friendly_name || ''))) return s.entity_id;
+    if (s.entity_id.startsWith('sensor.') && s.attributes?.device_class === 'temperature' && /outside|outdoor|external/i.test(s.entity_id + (s.attributes.friendly_name || ''))
+      && num(s.state) != null && !isCarSensor(ha, s.entity_id)) return s.entity_id;
     if (!weather && s.entity_id.startsWith('weather.') && num(s.attributes?.temperature) != null) weather = s.entity_id;
   }
   return weather;

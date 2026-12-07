@@ -9,6 +9,7 @@ import { recordMode, modeLogFromActivity, unusualSpans, daysTouched } from './mo
 import { detectOutsideEntity, readOutside } from './history.js';
 import { nextHeat, heatingUntil, outsideCurve, toFive } from './forecast.js';
 import { findHumidity, readHumidity, humidityNow, dampWeek } from './humidity.js';
+import { findRoomThermometer, median } from './thermo.js';
 
 const num = (v) => {
   const n = typeof v === 'number' ? v : parseFloat(v);
@@ -53,6 +54,9 @@ export class Engine extends EventEmitter {
     this.joinMissed = {};          // zoneId -> when a join lapsed without the room starting (not tried again for 10 minutes)
     this.preheatOn = {};           // zoneId -> { temp, until, readyBy, time, day }: warming early for this rise (kept until then)
     this.runRooms = new Set();     // the rooms the boiler has heated since it came on (their radiators stay open for its minimum run)
+    this.lastCalled = {};          // zoneId -> when it last asked for heat (the thermometer check waits 45 minutes after)
+    this.thermoAt = 0;             // when the thermometer check last noted the rooms
+    this.thermoCand = new Map();   // zoneId -> { at, id }: a thermometer that seems to be in a room going by its radiators
     this.integrations = new IntegrationWatch({ engine: this, scale: TS }); // Hive (or another) not working
     this.heatingReal = new Map();  // zoneId -> bool: calling, and able to heat (the boiler and its radiators reachable)
   }
@@ -745,6 +749,20 @@ export class Engine extends EventEmitter {
       const v = views.find((x) => x.id === h.id && x.enabled);
       if (v) out.push({ key: `loss-${v.id}`, room: v.name, dismiss: `heatloss/${v.id}`, text: `${v.name} has been losing heat at least ${h.percent}% faster than on its days as cold${h.outside != null && h.coldMatched ? ` (about ${Math.round(h.outside)}° outside)` : ''} over the last two days, allowing for the weather${h.windMatched ? ' and the wind' : ''}. Check for a window or trickle vent left open, or a new draught.` });
     }
+    // a room going by its radiator valves, which read well off a thermometer that's in it
+    for (const v of views) {
+      if (!v.enabled) continue;
+      const zone = this.zones.find((z) => z.id === v.id);
+      const tc = zone && this.thermoCheck(zone, now);
+      if (!tc?.flagged || tc.using !== 'trvs' || tc.dismissed) continue;
+      const many = (zone.trvs || []).filter((e) => e !== this.s.boiler?.entity).length > 1;
+      const low = tc.offset < 0; const abs = Math.abs(tc.offset);
+      out.push({
+        key: `thermo-${v.id}`, room: v.name, dismiss: `thermo/${v.id}`, dismissText: `Hidden while ${v.name} goes by its radiators`,
+        link: `#/settings/rooms/${v.id}`, linkText: 'Choose its thermometer',
+        text: `${v.name} goes by its radiator valve${many ? 's, which read' : ', which reads'} ${abs}° ${low ? 'lower' : 'higher'} than ${tc.refName} when the radiator's off, so the room is kept about ${Math.max(1, Math.round(abs))}° ${low ? 'warmer' : 'cooler'} than its schedule. To go by ${tc.refName} instead, choose it as the room's thermometer.`,
+      });
+    }
     const b = this.s.boiler;
     if (b.entity) {
       const st = this.ha.get(b.entity);
@@ -828,7 +846,7 @@ export class Engine extends EventEmitter {
       const st = this.ha.get(zone.sensor);
       const v = st && !UNAVAILABLE.has(st.state) ? num(st.state) : null;
       // a thermometer that's stopped reporting: its last reading is out of date, so the radiators' own
-      if (this.rt.quiet?.[zone.id]) return this.trvTemp(zone) ?? v;
+      if (this.rt.quiet?.[zone.id]) return this.trvCorrected(zone) ?? v;
       if (v != null) return v;
     }
     return this.trvTemp(zone);
@@ -841,6 +859,84 @@ export class Engine extends EventEmitter {
       .map((e) => num(this.ha.get(e)?.attributes?.current_temperature))
       .filter((v) => v != null);
     return vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10 : null;
+  }
+
+  /**
+   * The radiators' own readings, allowing for how they usually read against the room's thermometer
+   * with the radiator off (the thermometer check): what the room goes by while that's quiet.
+   */
+  trvCorrected(zone) {
+    const t = this.trvTemp(zone);
+    const tc = t != null ? this.thermoCheck(zone) : null;
+    return tc?.using === 'thermometer' && tc.offset != null ? Math.round((t - tc.offset) * 10) / 10 : t;
+  }
+
+  // ---- thermometer check: a room's radiator valves against a thermometer in the room ----
+  // A TRV measures beside its radiator: often colder than the room while the radiator's off (a
+  // window or cold floor beside it), and warmer while it's hot. A room going by its valves can be
+  // kept warmer (or cooler) than its schedule without anyone knowing. Every 10 minutes, once a
+  // room's radiator has been off for 45 minutes, the difference from a thermometer in the room is
+  // noted: its own thermometer, or (going by its radiators) one that seems to be in it by name.
+
+  /** For a room going by its radiators' own readings: a thermometer that seems to be in it, or null. */
+  thermoCandidate(zone, now = Date.now()) {
+    if (zone.sensor) return null;
+    const c = this.thermoCand.get(zone.id);
+    if (c && now - c.at < 10 * 60000) return c.id;
+    const exclude = new Set(this.zones.map((z) => z.sensor).filter(Boolean));
+    const id = findRoomThermometer(this.ha, zone, { exclude, outside: this.s.outsideEntity || detectOutsideEntity(this.ha) });
+    this.thermoCand.set(zone.id, { at: now, id });
+    return id;
+  }
+
+  #sampleThermo(now) {
+    if (now - this.thermoAt < 10 * 60000 * TS) return;
+    this.thermoAt = now;
+    const all = (this.rt.thermo ||= {});
+    for (const zone of this.zones) {
+      if (!zone.enabled) continue;
+      const trv = this.trvTemp(zone, { own: true });
+      if (trv == null) continue;
+      const ref = zone.sensor ? (this.rt.quiet?.[zone.id] ? null : zone.sensor) : this.thermoCandidate(zone, now);
+      const st = ref ? this.ha.get(ref) : null;
+      const refV = st && !UNAVAILABLE.has(st.state) ? num(st.state) : null;
+      if (refV == null) continue;
+      const idle = !this.calling.get(zone.id) && now - (this.lastCalled[zone.id] ?? this.startedAt) >= 45 * 60000 * TS
+        && !(this.rt.windowPause?.[zone.id]?.until > now);
+      if (!idle) continue;
+      let c = all[zone.id];
+      if (!c || c.ref !== ref) c = all[zone.id] = { ref, samples: [], dismissed: c?.dismissed?.ref === ref ? c.dismissed : null };
+      c.samples.push([now, Math.round((trv - refV) * 100) / 100]);
+      c.samples = c.samples.filter(([t]) => now - t < 7 * 86400000 * TS).slice(-1100);
+    }
+  }
+
+  /**
+   * How a room's radiator valves read against a thermometer in it, with the radiator off (the last
+   * week): { ref, refName, using: 'thermometer' | 'trvs', offset (valves minus thermometer, once
+   * there are 3 hours of it over half a day), hours, flagged (a degree or more), dismissed }.
+   */
+  thermoCheck(zone, now = Date.now()) {
+    const c = this.rt.thermo?.[zone.id];
+    if (!c?.samples?.length) return null;
+    const using = zone.sensor ? (zone.sensor === c.ref ? 'thermometer' : null) : (this.thermoCandidate(zone, now) === c.ref ? 'trvs' : null);
+    if (!using) return null; // (the room's thermometer has changed since)
+    const s = c.samples.filter(([t]) => now - t < 7 * 86400000 * TS);
+    const ready = s.length >= 18 && s[s.length - 1][0] - s[0][0] >= 12 * 3600000 * TS;
+    const offset = ready ? Math.round(median(s.map(([, d]) => d)) * 10) / 10 : null;
+    return {
+      ref: c.ref, refName: this.#name(c.ref), using, offset, hours: Math.round(s.length / 6), ready,
+      flagged: offset != null && Math.abs(offset) >= 1, dismissed: c.dismissed?.ref === c.ref,
+    };
+  }
+
+  dismissThermo(zoneId) {
+    const zone = this.zones.find((z) => z.id === zoneId);
+    const c = this.rt.thermo?.[zoneId];
+    if (!zone || !c) throw new Error('No such room');
+    c.dismissed = { ref: c.ref, at: Date.now() };
+    this.store.save();
+    this.note(`${zone.name}: thermometer check dismissed (its radiator valves against ${this.#name(c.ref)})`);
   }
 
   // ---- a room thermometer that's stopped reporting ----
@@ -1010,6 +1106,7 @@ export class Engine extends EventEmitter {
     for (const zone of this.zones) views.push(this.#runZone(zone, now));
     this.#forecast(views, now);
     this.views = views;
+    this.#sampleThermo(now);
     if (this.ha.connected) await this.#runBoiler(views, now);
     this.#computeAttention(views, now);
     this.dailyLog?.sample(now, this, views);
@@ -1052,6 +1149,7 @@ export class Engine extends EventEmitter {
     } else if (j && current < t.temp - stop) {
       calling = true; // below its stop point and due soon: starting now, with the room the boiler's on for
     }
+    if (calling) this.lastCalled[zone.id] = now;
     if (calling && j) j.started = true;
     if (!calling && j) {
       if (!j.started) this.joinMissed[zone.id] = now; // it couldn't start: not asked again for a while
@@ -1078,7 +1176,7 @@ export class Engine extends EventEmitter {
     this.heatingReal.set(zone.id, real);
     if (calling && !real) delete this.heatSess[zone.id]; // a heat-up cut short like this teaches nothing
     const quiet = this.rt.quiet?.[zone.id] || null;
-    if (zone.enabled && quiet) warnings.push(`${this.#name(quiet.sensor)} hasn't reported${quiet.heard ? ` since ${this.#sinceTime(quiet.heard)}` : ''}: ${this.quietAction(zone) === 'off' ? 'heating off until it does' : 'going by the radiators until it does'}`);
+    if (zone.enabled && quiet) warnings.push(`${this.#name(quiet.sensor)} hasn't reported${quiet.heard ? ` since ${this.#sinceTime(quiet.heard)}` : ''}: ${this.quietAction(zone) === 'off' ? 'heating off until it does' : `going by the radiators${(() => { const tc = this.thermoCheck(zone, now); return tc?.using === 'thermometer' && tc.offset ? `, allowing for them reading ${Math.abs(tc.offset)}° ${tc.offset < 0 ? 'low' : 'high'}` : ''; })()} until it does`}`);
     if (zone.enabled) {
       // (not learned from the radiators' own readings while the thermometer's quiet)
       if (!quiet) this.#trackCoast(zone, wasReal, real, current, t.temp, now, { stop, margin });
@@ -1154,6 +1252,7 @@ export class Engine extends EventEmitter {
         quiet: quiet ? { since: quiet.since, heard: quiet.heard, reason: quiet.reason, action: this.quietAction(zone) } : null,
       } : null,
       trvTemp: zone.sensor ? this.trvTemp(zone) : null,
+      thermoCheck: this.thermoCheck(zone, now),
       humidity: this.#humidityView(zone, current),
     };
   }
