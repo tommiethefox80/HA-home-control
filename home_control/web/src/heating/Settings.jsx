@@ -558,6 +558,7 @@ export default function Settings({ state, notify, focus, room: roomId }) {
           <label className="field"><span>Run for at least (min)</span><input type="number" value={s.boiler.minOnMinutes} onChange={(e) => setB({ minOnMinutes: numIn(e.target.value) })} /></label>
           <label className="field"><span>Rest for at least (min)</span><input type="number" value={s.boiler.minOffMinutes} onChange={(e) => setB({ minOffMinutes: numIn(e.target.value) })} /></label>
         </div>
+        <small style={{ display: 'block', margin: '-6px 0 14px', color: 'var(--ink-2)', fontSize: '.84rem' }}>5 and 3 minutes suit most boilers; shorter lets it switch on and off for a minute at a time. If a room is warm before the boiler has run its minimum, that room's radiators stay open until it has, so the heat goes into the room.{(Number(s.boiler.minOnMinutes) < 3 || Number(s.boiler.minOffMinutes) < 2) ? ' These are shorter than that.' : ''}</small>
       </section>}
 
       {show('temperatures') && <section className="section">

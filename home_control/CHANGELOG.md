@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.18.4
+- **Fixed: the boiler coming on for a minute at a time when a room was warming early.** When a room warms early for a scheduled rise, when it starts depends on how warm it is. A reading 0.1° higher (a radiator valve warming as it opens) moved the start a minute later than now, so the room stopped, started again a minute later, and the boiler ran for a minute while the valves went back and forth. Once a room has started warming early, it now carries on until the scheduled time or until it's warm.
+- **Fixed: Fire rooms together trying to join a room paused for an open window**, several times a second until the pause ended (filling the add-on log). A room that's held off isn't asked, and a room that doesn't join isn't asked again for 10 minutes.
+- **The boiler's minimum run heats the room it came on for.** If a room is warm before the boiler has run its minimum (Settings → Heating → Boiler), that room's radiators now stay open until it has, rather than closing with the boiler still firing. The boiler settings say that 5 and 3 minutes suit most boilers, and when yours are shorter.
+
 ## 1.18.3
 - **Fixed: a light switched on or off outside Home Control not showing on the Lights page.** Home Control saw the change, but the page's live connection could go quiet without closing when the phone or Mac slept, or the Home Assistant app was in the background, so the page stopped updating until it was reloaded. Now the page catches up as soon as it's back in view, and otherwise reconnects within about a minute and a half of hearing nothing. The same goes for the Energy, Cameras and Wi-Fi pages (Heating already did this).
 

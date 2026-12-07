@@ -50,6 +50,9 @@ export class Engine extends EventEmitter {
     this.boilerNext = null;        // { at, rooms } when the boiler is off
     this.boilerUntil = null;       // when it's on: about when the last room calling is warm
     this.joined = {};              // zoneId -> { at, with, reason, target, readyBy, until, due }: started early with another room
+    this.joinMissed = {};          // zoneId -> when a join lapsed without the room starting (not tried again for 10 minutes)
+    this.preheatOn = {};           // zoneId -> { temp, until, readyBy, time, day }: warming early for this rise (kept until then)
+    this.runRooms = new Set();     // the rooms the boiler has heated since it came on (their radiators stay open for its minimum run)
     this.integrations = new IntegrationWatch({ engine: this, scale: TS }); // Hive (or another) not working
     this.heatingReal = new Map();  // zoneId -> bool: calling, and able to heat (the boiler and its radiators reachable)
   }
@@ -395,13 +398,23 @@ export class Engine extends EventEmitter {
 
   #preheat(zone, sched, now) {
     const p = this.s.preheat || {};
-    if (!p.enabled || !sched?.next || sched.next.temp <= sched.temp) return null;
+    const on = this.preheatOn[zone.id];
+    if (!p.enabled || !sched?.next || sched.next.temp <= sched.temp) { if (on) delete this.preheatOn[zone.id]; return null; }
+    const next = sched.next;
+    // Once it has started warming early for a rise, it carries on until then. When it starts is
+    // worked out from the room's temperature, so a reading 0.1° higher (a TRV warming as its valve
+    // opens) moved the start a minute later than now: it stopped, started again a minute later, and
+    // the boiler ran for a minute while the valves went back and forth.
+    if (on && now < on.until && on.temp === next.temp && on.time === next.time && on.day === next.day) return on;
+    if (on) delete this.preheatOn[zone.id];
     const current = this.currentTemp(zone);
     if (current == null) return null;
-    if (sched.next.temp - current <= 0.1) return null;
-    const lead = this.preheatLead(zone, sched.next.temp, current);
-    if (lead == null || sched.next.inMinutes > lead) return null;
-    return { temp: sched.next.temp, until: now + sched.next.inMinutes * 60000, readyBy: sched.next.time };
+    if (next.temp - current <= 0.1) return null;
+    const lead = this.preheatLead(zone, next.temp, current);
+    if (lead == null || next.inMinutes > lead) return null;
+    const pre = { temp: next.temp, until: now + next.inMinutes * 60000, readyBy: next.time, time: next.time, day: next.day };
+    this.preheatOn[zone.id] = pre;
+    return pre;
   }
 
   /** Minutes a room needs to warm from `from` to `to` (at most the setting's limit), or null if it hasn't learned. */
@@ -458,6 +471,11 @@ export class Engine extends EventEmitter {
     for (const v of views) {
       const n = v.next;
       if (!v.enabled || v.calling || v.coasting || this.joined[v.id] || !n?.at || v.current == null) continue;
+      // not a room held off (an open window, the heating off, its thermometer quiet): it couldn't start,
+      // and was asked again several times a second until the pause ended
+      if (['window', 'off', 'quiet'].includes(v.source)) continue;
+      if (now - (this.joinMissed[v.id] || 0) < 10 * 60000) continue; // asked a moment ago, and it didn't take
+      if (this.joinMissed[v.id]) delete this.joinMissed[v.id];
       if (!['cooling', 'preheat'].includes(n.reason) || n.at - now > (Number(set.minutes) || 30) * 60000) continue;
       const zone = this.zones.find((z) => z.id === v.id);
       const target = n.reason === 'preheat' ? n.target : v.target;
@@ -1034,7 +1052,11 @@ export class Engine extends EventEmitter {
     } else if (j && current < t.temp - stop) {
       calling = true; // below its stop point and due soon: starting now, with the room the boiler's on for
     }
-    if (!calling && j) { delete this.joined[zone.id]; j = null; }
+    if (calling && j) j.started = true;
+    if (!calling && j) {
+      if (!j.started) this.joinMissed[zone.id] = now; // it couldn't start: not asked again for a while
+      delete this.joined[zone.id]; j = null;
+    }
     if (calling !== wasCalling && zone.enabled) {
       this.log(`${zone.name}: ${calling ? 'calling for heat' : 'satisfied'} (${current}° vs ${t.temp}°, stops at ${Math.round((t.temp - stop) * 10) / 10}°)`);
       if (!calling && t.source === 'ease-off') {
@@ -1073,8 +1095,10 @@ export class Engine extends EventEmitter {
       if (!available) warnings.push(`${this.#name(e)} unavailable`);
       const isBoiler = e === this.s.boiler.entity;
       // While the room isn't calling, turn the valve down to the stop point so it closes
-      // too (otherwise it stays open whenever the boiler fires for another room).
-      const lowered = !calling && margin > 0 && !['off', 'window'].includes(t.source) && t.temp > this.s.frostTemp;
+      // too (otherwise it stays open whenever the boiler fires for another room). Not while the
+      // boiler is still running its minimum for this room: the heat goes into the room it was for.
+      const heldOpen = !calling && this.minRunFor(zone.id, now);
+      const lowered = !calling && !heldOpen && margin > 0 && !['off', 'window'].includes(t.source) && t.temp > this.s.frostTemp;
       const valveTarget = lowered ? t.temp - Math.max(margin, gap) : t.temp;
       if (zone.enabled && available && this.ha.connected && !isBoiler) this.#driveTrv(e, st, valveTarget, now);
       return {
@@ -1272,6 +1296,16 @@ export class Engine extends EventEmitter {
     this.#call('climate', 'set_temperature', { entity_id: entity, temperature: temp });
   }
 
+  /**
+   * Is the boiler running only to make up its minimum run, having been on for this room? (Its
+   * radiator stays open meanwhile, so the heat goes somewhere useful.)
+   */
+  minRunFor(zoneId, now = Date.now()) {
+    const b = this.s.boiler; const bs = this.rt.boiler;
+    if (!b?.entity || !bs.on || !this.runRooms.has(zoneId)) return false;
+    return now - (bs.lastSwitch || 0) < (Number(b.minOnMinutes) || 0) * 60000;
+  }
+
   async #runBoiler(views, now) {
     const b = this.s.boiler;
     if (!b.entity) return;
@@ -1281,12 +1315,16 @@ export class Engine extends EventEmitter {
     const want = demand.length > 0;
     const bs = this.rt.boiler;
     const since = (now - (bs.lastSwitch || 0)) / 60000;
+    if (bs.on) for (const v of views) if (v.enabled && v.calling) this.runRooms.add(v.id);
     if (want !== bs.on) {
       const minWait = bs.on ? b.minOnMinutes : b.minOffMinutes;
       if (since >= minWait) {
         const ranFor = bs.on && bs.lastSwitch ? Math.round((now - bs.lastSwitch) / 60000) : null;
         bs.on = want;
         bs.lastSwitch = now;
+        this.runRooms = new Set(want ? views.filter((v) => v.enabled && v.calling).map((v) => v.id) : []);
+        // (the rooms it ran its minimum for close their valves now, not at the next look)
+        if (!want && ranFor != null) this.requestTick(200);
         this.store.save();
         this.note(want ? `Boiler ON — ${demand.join(', ')} calling for heat` : 'Boiler OFF — all rooms satisfied', 'boiler');
         this.#alert(want ? 'on' : 'off', views.filter((v) => v.enabled && v.calling), ranFor);
