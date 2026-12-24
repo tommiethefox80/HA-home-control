@@ -62,7 +62,7 @@ export function createHouse({ log, dataDir = null }) {
     if (mode === 'away') {
       st.lightAway = true;
       lightingTo('away', hrt().presenceAway ? 'Everyone is out.' : 'Heating set to Away.');
-    } else if (mode === 'auto' && prev === 'away') {
+    } else if ((mode === 'auto' || mode === 'manual') && prev === 'away') {
       st.lightAway = false;
       lightingTo('schedule', 'Heating back on schedules.');
     }

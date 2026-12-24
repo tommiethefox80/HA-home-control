@@ -222,9 +222,46 @@ export class Engine extends EventEmitter {
 
   // ---------- working out targets ----------
 
+  // ---------- Manual: lights left as they are until someone changes them ----------
+  // The house's mode 'manual' puts every group in Manual; a group's own switch (data.groupMode) puts
+  // one group in Manual ('manual'), or keeps one on its schedule while the house is in Manual
+  // ('schedule'). Away comes first while it lasts.
+
+  isManual(g) {
+    const own = this.data.groupMode?.[g.id];
+    return own === 'manual' || (this.data.mode === 'manual' && own !== 'schedule');
+  }
+
+  /** In Manual now: nothing is switched for it but what someone asks for. */
+  manualNow(g) { return this.isManual(g) && this.data.mode !== 'away'; }
+
+  /** One group's Schedule / Manual switch. Back on its schedule, it's left as it is until its next change. */
+  setGroupManual(groupId, on) {
+    const g = this.data.groups.find((x) => x.id === groupId);
+    if (!g) throw new UserError('That group no longer exists');
+    const was = this.isManual(g);
+    const gm = (this.data.groupMode ||= {});
+    if (on) { if (this.data.mode === 'manual') delete gm[g.id]; else gm[g.id] = 'manual'; }
+    else if (this.data.mode === 'manual') gm[g.id] = 'schedule';
+    else delete gm[g.id];
+    if (!was && on) {
+      delete this.data.overrides[g.id];
+      this.emit('learn-end', { item: g.id });
+      this.addActivity(`${g.name}: Manual. Left as it is until someone changes it.`, g.id);
+    } else if (was && !on) {
+      delete this.data.overrides[g.id];
+      this.leaveAsIsUntilNext(g, 'manual');
+      this.addActivity(`${g.name}: back to its schedule, from its next change.`, g.id);
+    }
+    this._retarget(g.devices);
+    this.store.save();
+    this.tick();
+  }
+
   weekFor(g, ms = this.now()) {
     const mode = this.data.mode;
-    if (mode === 'schedule') return this.activeSchedule(g, ms);
+    if (this.manualNow(g)) return null;
+    if (mode === 'schedule' || mode === 'manual') return this.activeSchedule(g, ms); // (kept on its schedule while the house is in Manual)
     if (mode === 'away' && g.livedIn) {
       const ctx = this.ctx();
       return livedInWeek(g.id, startOfWeek(ms, ctx.tz), ctx, this.awayFor(g));
@@ -273,7 +310,7 @@ export class Engine extends EventEmitter {
 
   /** A change made by hand, for patterns.js (only on schedules: Away and all off aren't the schedule). */
   _learn(g, value, until, src) {
-    if (this.data.mode !== 'schedule') return;
+    if (this.data.mode !== 'schedule' || this.isManual(g)) return;
     this.emit('learn', { item: g.id, at: this.now(), value: learnLevel(value), base: this.scheduledLevel(g), until: until ?? null, src });
   }
 
@@ -304,6 +341,8 @@ export class Engine extends EventEmitter {
 
     if (mode === 'off') {
       level = { on: false }; source = 'off';
+    } else if (this.manualNow(g)) {
+      source = 'manual'; // hands off: left as it is
     } else {
       const week = this.weekFor(g, ms);
       if (week) {
@@ -314,7 +353,7 @@ export class Engine extends EventEmitter {
       } else if (mode === 'away') {
         level = { on: false }; source = 'away';
       }
-      if (mode === 'schedule' && (!level || !level.on)) {
+      if (mode !== 'away' && (!level || !level.on)) {
         const mu = this.motionUntil(g);
         if (mu > ms) {
           level = { on: true, brightness: this.motionBrightness(g, ms), kelvin: null, fade: 1 };
@@ -375,6 +414,8 @@ export class Engine extends EventEmitter {
       let resumed = false;
       if (ov?.until && ov.until <= ms) {
         delete this.data.overrides[g.id];
+        // in Manual, a change for a while goes back to how the lights were before it
+        if (ov.after && this.manualNow(g)) this.data.overrides[g.id] = { type: 'hold', since: ms, until: null, by: 'here', level: ov.after };
         resumed = true; // said in Activity below, with what the schedule switches
         this.store.save();
       }
@@ -416,7 +457,7 @@ export class Engine extends EventEmitter {
     // a change by hand (or a scene, or "leave it") ran out, usually at the next scheduled change
     if (resumed) {
       noted[g.id] = key;
-      this.addActivity(`${g.name}: ${this._backTo()}${switched && ours ? `, ${what}` : ''}.`, g.id);
+      this.addActivity(`${g.name}: ${this._backTo(g)}${switched && ours ? `, ${what}` : ''}.`, g.id);
       return;
     }
     if (!switched || !ours) return; // (kept off while away: the change to Away says so)
@@ -431,7 +472,8 @@ export class Engine extends EventEmitter {
     this.addActivity(`${g.name}: ${what} (${gt.source === 'away' ? 'Away, looking lived in' : 'schedule'}${from}).`, g.id);
   }
 
-  _backTo() {
+  _backTo(g = null) {
+    if (g && this.manualNow(g)) return 'back to how it was (Manual)';
     return this.data.mode === 'away' ? 'back to Away' : this.data.mode === 'off' ? 'back to all off' : 'back to schedule';
   }
 
@@ -771,7 +813,7 @@ export class Engine extends EventEmitter {
   }
 
   _untilText(until) {
-    if (!until) return this.data.mode === 'schedule' ? 'until changed again' : 'until you change mode';
+    if (!until) return this.data.mode === 'away' ? 'until you change mode' : 'until changed again';
     const tz = this.ctx().tz;
     const p = zonedParts(until, tz);
     const t = minutesToTime(p.minutes);
@@ -792,15 +834,20 @@ export class Engine extends EventEmitter {
 
   setMode(mode, { reason = null, auto = false } = {}) {
     if (mode === 'off') { this.runScene('all-off', { from: reason ? 'Home Assistant' : null }); return; } // older dashboards and scripts
-    if (!['schedule', 'away'].includes(mode)) throw new UserError('Unknown mode');
+    if (!['schedule', 'manual', 'away'].includes(mode)) throw new UserError('Unknown mode');
     if (mode === this.data.mode) return;
+    const wasManual = new Set(this.data.groups.filter((g) => this.manualNow(g)).map((g) => g.id));
     this.data.mode = mode;
     this.data.overrides = {};
+    // a group's own "Schedule" while the house was in Manual ends with the house's mode; its own Manual stays
+    for (const [id, v] of Object.entries(this.data.groupMode || {})) if (v === 'schedule') delete this.data.groupMode[id];
+    // out of Manual onto schedules: left as it is until its next scheduled change
+    if (mode === 'schedule') for (const g of this.data.groups) if (wasManual.has(g.id) && !this.isManual(g)) this.leaveAsIsUntilNext(g, 'manual');
     this.emit('learn-end', { item: null });
     this._retarget([...this.sent.keys()]);
     // Changed by hand while everyone is out: don't flip straight back to Away; wait for someone to come home first.
     if (!auto) this.presenceHold = this.settings.autoAway && mode !== 'away' && this._presence().allOut;
-    const what = mode === 'schedule' ? 'Back on schedules.' : mode === 'away' ? 'Away mode on.' : 'Everything switched off. Schedules paused.';
+    const what = mode === 'schedule' ? (wasManual.size ? 'Back on schedules, each group from its next scheduled change.' : 'Back on schedules.') : mode === 'manual' ? 'Manual: lights and sockets stay as they are until someone changes them.' : mode === 'away' ? 'Away mode on.' : 'Everything switched off. Schedules paused.';
     this.addActivity(reason ? `${reason} ${what}` : what);
     this.store.save();
     this.tick();
@@ -829,6 +876,7 @@ export class Engine extends EventEmitter {
     };
     const until = opts.until !== undefined ? opts.until : minutes ? ms + minutes * 60000 : this.overrideEnd(g, ms);
     const ov = { type: opts.type || (minutes ? 'timer' : 'hold'), since: ms, until, by: 'here', ...(opts.scene ? { scene: opts.scene } : {}) };
+    if (until && this.manualNow(g)) ov.after = (prev && !handsOff(prev) && prev.level) || current; // in Manual: back to this afterwards
     if (body.device) {
       if (!g.devices.includes(body.device)) throw new UserError('That light or socket isn\'t in this group');
       const info = this.deviceInfo(body.device, g.name);
@@ -920,7 +968,7 @@ export class Engine extends EventEmitter {
       delete this.data.overrides[g.id];
       this.emit('learn-end', { item: g.id });
       this._retarget(g.devices);
-      this.addActivity(`${g.name}: ${this._backTo()}.`, g.id);
+      this.addActivity(`${g.name}: ${this._backTo(g)}.`, g.id);
       this.store.save();
     }
     this.tick();
@@ -995,6 +1043,7 @@ export class Engine extends EventEmitter {
     const [g] = this.data.groups.splice(i, 1);
     delete this.data.schedules[id];
     delete this.data.overrides[id];
+    if (this.data.groupMode) delete this.data.groupMode[id];
     delete this.data.targets[id];
     for (const sc of this.data.scenes || []) if (sc.groups) delete sc.groups[id];
     this.addActivity(`${g.name} group removed. Its lights and sockets are no longer controlled by this app.`);
@@ -1353,13 +1402,14 @@ export class Engine extends EventEmitter {
     const ov = gt.override;
     if (ov) {
       const until = this._untilText(ov.until);
-      if (ov.type === 'leave') return { text: ov.by === 'start' ? `Left as it is ${until}, then its schedule takes over` : `Left as it is ${until}, then the new schedule takes over`, tone: 'hold' };
+      if (ov.type === 'leave') return { text: ov.by === 'start' ? `Left as it is ${until}, then its schedule takes over` : ov.by === 'manual' ? `Left as it is from Manual ${until}, then its schedule takes over` : `Left as it is ${until}, then the new schedule takes over`, tone: 'hold' };
       if (ov.type === 'manual') return { text: ov.by === 'before the app started' ? `Left as it was, ${until}` : `Changed ${ov.by} ${until}`, tone: 'hold' };
       if (ov.scene) return { text: `${ov.scene} ${until}`, tone: 'hold' };
       if (ov.type === 'timer') return { text: `Set here ${until}`, tone: 'hold' };
       return { text: `Set here ${until}`, tone: 'hold' };
     }
     if (gt.source === 'off') return { text: 'All off. Schedules paused.', tone: 'quiet' };
+    if (gt.source === 'manual') return { text: 'Manual. Left as it is until someone changes it.', tone: 'hold' };
     if (gt.source === 'motion') return { text: `On for movement until ${fmtT(gt.until)}`, tone: 'normal' };
     if (gt.luxBlocked && gt.level?.on && infos.some((i) => !i.on)) return { text: 'Bright enough. Will come on when it gets darker.', tone: 'normal' };
     if (gt.source === 'away') {
@@ -1418,6 +1468,7 @@ export class Engine extends EventEmitter {
         season: g.season ? { ...g.season, active: inSeason(today, g.season), text: `${describeMonthDay(g.season.from)} to ${describeMonthDay(g.season.to)}` } : null,
         target: tgt ? { on: !!tgt.on, brightness: tgt.on ? tgt.brightness ?? 100 : null, kelvin: tgt.kelvin ?? null } : null,
         source: gt.source,
+        manual: this.isManual(g), manualOwn: this.data.groupMode?.[g.id] || null,
         override: gt.override ? { type: gt.override.type, until: gt.override.until, by: gt.override.by } : null,
         status: this.statusFor(g, gt, infos),
         dimmable: infos.some((i) => i.dimmable),

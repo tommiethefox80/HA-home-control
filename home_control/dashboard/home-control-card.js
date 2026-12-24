@@ -14,7 +14,7 @@
 //
 // Reads sensor.home_heating and sensor.home_lighting, which Home Control 1.1+ writes.
 // Home Control 1.3+ copies this card into Home Assistant and keeps its dashboard resource current.
-const VERSION = '1.20.0';
+const VERSION = '1.21.0';
 const PENDING_MS = 10000; // how long to show a change as done before Home Assistant confirms it
 const STEP_WAIT = 500;    // wait this long after the last minus or plus press before sending
 
@@ -834,7 +834,7 @@ class HomeControlCard extends HTMLElement {
     return `<div class="card lighting">
       <div class="head open" role="button" tabindex="0" aria-label="${esc(title)}: ${esc(a.summary)}. Open lighting in Home.">${this._badge(anyOn ? 'lit' : 'quiet')}
         <div class="titles"><div class="title">${esc(title)}</div><div class="sub">${esc(a.summary || '')}</div></div>
-        <span class="pill${a.mode === 'away' || a.paused ? ' strong' : ''}">${esc(modeText)}</span>${ICON.chev.replace('<svg', '<svg class="chev"')}
+        <span class="pill${a.mode === 'away' || a.mode === 'manual' || a.paused ? ' strong' : ''}">${esc(modeText)}</span>${ICON.chev.replace('<svg', '<svg class="chev"')}
       </div>
       ${err}
       ${rows ? `<div class="groups">${rows}</div>`

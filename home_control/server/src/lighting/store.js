@@ -22,7 +22,8 @@ export const DEFAULT_SETTINGS = {
 function defaults() {
   return {
     version: 1,
-    mode: 'schedule',               // 'schedule' | 'away' | 'off'
+    mode: 'schedule',               // 'schedule' | 'manual' | 'away' ('off' from older versions)
+    groupMode: {},                  // { [groupId]: 'manual' | 'schedule' }: a group's own Manual, or kept on its schedule while the house is in Manual
     groups: [],                     // [{ id, name, devices: [entity_id], motion, lux, livedIn, onBrightness, season }]
     scenes: [],                     // [{ id, name, until: 'next'|'morning', groups: { [groupId]: { action, brightness, kelvin, minutes } } }]
     schedules: {},                  // { [groupId]: week }

@@ -10,7 +10,7 @@
 // saved by Home Assistant itself: they're written again whenever it (re)connects.
 
 const MODE_NAME = { auto: 'Schedules', manual: 'Manual', away: 'Away', off: 'Off' };
-const LIGHT_MODE_NAME = { schedule: 'Schedules', away: 'Away' };
+const LIGHT_MODE_NAME = { schedule: 'Schedules', manual: 'Manual', away: 'Away' };
 
 const deg = (t) => (t == null ? '–' : `${Number(t).toFixed(1).replace(/\.0$/, '')}°`);
 const round1 = (n) => (n == null || Number.isNaN(Number(n)) ? null : Math.round(Number(n) * 10) / 10);

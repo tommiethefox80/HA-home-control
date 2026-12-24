@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, clock, lightCss, inkOn, levelText, warmthWord, plural, store } from './lib.js';
-import { Icon, Ribbon, Sheet, Slider, Chips, Notice, kindIcon, brightnessTrack, warmthTrack } from './ui.jsx';
+import { Icon, Ribbon, Sheet, Slider, Chips, Notice, Segmented, kindIcon, brightnessTrack, warmthTrack } from './ui.jsx';
 import { Chart } from './Chart.jsx';
 import { BringAcross } from './Import.jsx';
 
@@ -268,7 +268,7 @@ function GroupSheet({ g, state, run, onClose }) {
   const setDevice = (id, body) => post({ ...body, device: id });
   const clearDev = (id, key) => setDevVals((v) => ({ ...v, [id]: { ...v[id], [key]: undefined } }));
 
-  const footer = g.override ? (
+  const footer = g.override && !(g.manual && state.mode !== 'away') ? (
     <button type="button" className="btn btn-primary" onClick={() => run(() => api('POST', `groups/${g.id}/resume`)).catch(() => {})}>
       {state.mode === 'away' ? 'Back to Away' : state.mode === 'off' ? 'Back to all off' : 'Back to schedule'}
     </button>
@@ -276,6 +276,16 @@ function GroupSheet({ g, state, run, onClose }) {
 
   return (
     <Sheet title={g.name} subtitle={g.status.text} onClose={onClose} footer={footer}>
+      <section className="sheet-section group-mode">
+        <Segmented label={`${g.name}: schedule or manual`} value={g.manual ? 'manual' : 'schedule'}
+          onChange={(v) => { if ((v === 'manual') !== g.manual) run(() => api('POST', `groups/${g.id}/manual`, { on: v === 'manual' })).catch(() => {}); }}
+          options={[{ value: 'schedule', label: 'Schedule', icon: 'calendar' }, { value: 'manual', label: 'Manual', icon: 'sliders' }]} />
+        <p className="fine">
+          {g.manual
+            ? `${state.mode === 'manual' && g.manualOwn !== 'manual' ? 'The house is in Manual: ' : ''}${g.name} stays as it is until someone changes it, here or at the switch${state.mode === 'away' ? ' (Away comes first while it lasts)' : ''}. Back on Schedule, it picks up its schedule at its next change.`
+            : state.mode === 'manual' ? `The rest of the house is in Manual; ${g.name} follows its schedule.` : `Manual leaves ${g.name} as it is until someone changes it, ignoring its schedule and movement.`}
+        </p>
+      </section>
       <section className="sheet-section">
         <div className="row-between">
           <h3>Whole group</h3>
@@ -300,7 +310,7 @@ function GroupSheet({ g, state, run, onClose }) {
         )}
         <div className="field">
           <span className="field-label" id={`keep-${g.id}`}>Keep changes</span>
-          <Chips small label="Keep changes" value={keep} onChange={(v) => { setKeep(v); store.set('keep', v); }} options={KEEP} />
+          <Chips small label="Keep changes" value={keep} onChange={(v) => { setKeep(v); store.set('keep', v); }} options={g.manual && state.mode !== 'away' ? KEEP.map((o) => (o.value ? o : { ...o, label: 'Until changed' })) : KEEP} />
         </div>
       </section>
 
@@ -360,7 +370,7 @@ function GroupSheet({ g, state, run, onClose }) {
           )}
         </section>
       )}
-      {g.override?.until && <p className="fine">This lasts until {clock(g.override.until, tz)}, then goes {state.mode === 'schedule' ? 'back to the schedule' : 'back to the mode'}.</p>}
+      {g.override?.until && <p className="fine">This lasts until {clock(g.override.until, tz)}, then goes {g.manual && state.mode !== 'away' ? 'back to how it was' : state.mode === 'schedule' ? 'back to the schedule' : 'back to the mode'}.</p>}
     </Sheet>
   );
 }

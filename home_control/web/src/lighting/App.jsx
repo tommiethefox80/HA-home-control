@@ -42,7 +42,7 @@ function houseText(state) {
   if (!h) return '';
   const out = [h.heatingMode === 'off' ? 'The heating is off, so Away only changes the lights.' : 'Away here puts the heating on Away too.'];
   const p = h.presence;
-  if (p?.enabled) {
+  if (p?.enabled && state.mode !== 'manual') {
     if (p.home.length) out.push(`It switches by itself when everyone's out (${joinNames(p.home)} ${p.home.length === 1 ? 'is' : 'are'} home).`);
     else if (state.mode === 'away') out.push('Back to Schedules as soon as someone is on their way home.');
     else out.push('Everyone is out, so Away starts soon unless Schedules was picked by hand.');
@@ -129,9 +129,10 @@ export function App({ active = true, switcher }) {
             <div className="modebar">
               <Segmented label="Mode" value={mode}
                 onChange={(m) => run(() => api('POST', 'mode', { mode: m }))}
-                options={[{ value: 'schedule', label: 'Schedules', icon: 'calendar' }, { value: 'away', label: 'Away', icon: 'away' }]} />
+                options={[{ value: 'schedule', label: 'Schedules', icon: 'calendar' }, { value: 'manual', label: 'Manual', icon: 'sliders' }, { value: 'away', label: 'Away', icon: 'away' }]} />
               <p className="mode-help">
                 {mode === 'schedule' && 'Lights and sockets follow their schedules. Changes made by hand last until the next scheduled change.'}
+                {mode === 'manual' && `Lights and sockets stay as they are until someone changes them, here or at the switch. Schedules and movement don't switch anything.${(() => { const s = (state?.groups || []).filter((g) => g.manualOwn === 'schedule').map((g) => g.name); return s.length ? ` ${s.join(', ')} ${s.length === 1 ? 'is' : 'are'} still on ${s.length === 1 ? 'its schedule' : 'their schedules'}.` : ''; })()} Back on Schedules, each group picks up its schedule at its next change.`}
                 {mode === 'away' && 'Everything stays off, except groups set to look lived in, which come on in the evening (and on dark mornings, if chosen) at slightly different times each day.'}
                 {state && houseText(state)}
               </p>

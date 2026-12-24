@@ -119,6 +119,7 @@ export function createLighting({ client, dataDir, log, house }) {
     ['POST', /^\/api\/lighting\/mode$/, (m, b) => { requireRunning(); house.setFromLighting(b.mode); return snapshot(); }],
     ['POST', /^\/api\/lighting\/groups\/([\w-]+)\/set$/, (m, b) => { requireRunning(); engine.setGroup(m[1], b); return snapshot(); }],
     ['POST', /^\/api\/lighting\/groups\/([\w-]+)\/resume$/, (m) => { engine.resume(m[1]); return snapshot(); }],
+    ['POST', /^\/api\/lighting\/groups\/([\w-]+)\/manual$/, (m, b) => { requireRunning(); engine.setGroupManual(m[1], !!b.on); return snapshot(); }],
     ['POST', /^\/api\/lighting\/groups$/, (m, b) => engine.saveGroup(b)],
     ['PUT', /^\/api\/lighting\/groups\/([\w-]+)$/, (m, b) => engine.saveGroup(b, m[1])],
     ['DELETE', /^\/api\/lighting\/groups\/([\w-]+)$/, (m) => { engine.deleteGroup(m[1]); return { ok: true }; }],
