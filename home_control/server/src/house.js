@@ -78,7 +78,8 @@ export function createHouse({ log, dataDir = null }) {
     if (on('heating')) {
       const heatMode = hrt().mode;
       const want = mode === 'away' ? 'away' : 'auto';
-      if (heatMode !== 'off' && heatMode !== want) {
+      // Schedules on the Lighting page brings the heating back from Away, not out of Manual
+      if (heatMode !== 'off' && heatMode !== want && !(want === 'auto' && heatMode === 'manual')) {
         lastHeatMode = want; // we're making this change; don't echo it back
         heating.engine.setMode(want, null, { by: 'user' });
         l.addActivity(mode === 'away' ? 'The heating is on Away too.' : 'The heating is back on schedules too.');

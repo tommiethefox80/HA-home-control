@@ -577,3 +577,10 @@ td.v-fine { color: var(--ok); }
 .week-bars .axis-label.tone-good { fill: var(--ok); }
 .week-bars .axis-label.tone-bad { fill: var(--danger); }
 .muted-src { font-size: .8rem; overflow-wrap: anywhere; }
+
+/* Manual: the room's own Schedule / Manual switch, and a mode bar that fits five buttons on a phone */
+.room-mode { max-width: 280px; margin: 4px 0 14px; }
+.room-mode + .mode-note { margin-top: -6px; }
+@media (max-width: 420px) {
+  .modes button { padding: 9px 4px; font-size: .9rem; }
+}

@@ -34,6 +34,7 @@ export function modeLogFromActivity(entries, { now = Date.now(), current = 'auto
     if (/^Mode: Away\b/.test(m)) mode = 'away';
     else if (/^Mode: Heating off\b/.test(m)) mode = 'off';
     else if (/^Mode: Schedules\b/.test(m) || /^Away mode ended\b/.test(m)) mode = 'auto';
+    else if (/^Mode: Manual\b/.test(m)) mode = 'manual';
     if (mode) changes.push({ at: e.at, mode });
   }
   changes.sort((a, b) => a.at - b.at);

@@ -13,7 +13,7 @@
 //                                   off (snoozed until turned back on) and heat (back to its schedule)
 //   scene.home_control_<scene>      each lighting scene
 //   switch.home_control_away        the house's Away
-//   select.home_control_heating_mode  Schedules, Away or Heating off
+//   select.home_control_heating_mode  Schedules, Manual, Away or Heating off
 //
 // Each group and each room is a device of its own, named in full ("Lounge lights", "Lounge heating")
 // and put in the Home Assistant area with the same name, if there is one. Away and the heating mode
@@ -25,7 +25,7 @@ const PREFIX = 'homeassistant';
 const BASE = 'home_control';
 const AVAIL = `${BASE}/status`;
 const DEFAULTS = { enabled: false, lights: true, rooms: true, scenes: true, away: true, mode: true };
-const MODE_OPTIONS = { auto: 'Schedules', away: 'Away', off: 'Heating off' };
+const MODE_OPTIONS = { auto: 'Schedules', manual: 'Manual', away: 'Away', off: 'Heating off' };
 
 export function slug(name) {
   return String(name || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')

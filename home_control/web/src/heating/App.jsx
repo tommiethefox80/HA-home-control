@@ -64,6 +64,12 @@ function AwaySheet({ onClose, onPick, lights }) {
   );
 }
 
+// the house in Manual: what that means, and any rooms kept on their schedules
+function manualText(state) {
+  const sched = state.zones.filter((z) => z.enabled && z.manualOwn === 'schedule').map((z) => z.name);
+  return `Manual: every room stays at its temperature until you change it, here or on its radiator.${sched.length ? ` ${sched.join(', ')} ${sched.length === 1 ? 'is' : 'are'} still on ${sched.length === 1 ? 'its schedule' : 'their schedules'}.` : ''} Back on Schedules, each room picks up its schedule at its next change.`;
+}
+
 function ModeBar({ state, notify }) {
   const [away, setAway] = useState(false);
   const [boost, setBoost] = useState(false);
@@ -72,7 +78,7 @@ function ModeBar({ state, notify }) {
     try { await api('boost', 'DELETE'); notify('Boost stopped, rooms back to what they were doing'); } catch (e) { notify(e.message, true); }
   };
   const setMode = async (mode, until) => {
-    try { await api('mode', 'POST', { mode, until }); notify({ auto: 'Back on schedules', away: 'Away mode on', off: 'Heating off, frost protection only' }[mode]); }
+    try { await api('mode', 'POST', { mode, until }); notify({ auto: 'Back on schedules, from each room\'s next change', manual: 'Manual: rooms stay as they are until changed', away: 'Away mode on', off: 'Heating off, frost protection only' }[mode]); }
     catch (e) { notify(e.message, true); }
   };
   const m = state.mode;
@@ -80,6 +86,7 @@ function ModeBar({ state, notify }) {
     <>
       <div className="modes" role="group" aria-label="Whole-house mode">
         <button aria-pressed={m === 'auto'} onClick={() => setMode('auto')}>Schedules</button>
+        <button aria-pressed={m === 'manual'} onClick={() => setMode('manual')}>Manual</button>
         <button aria-pressed={m === 'away'} onClick={() => setAway(true)}>Away</button>
         <button aria-pressed={m === 'off'} onClick={() => setMode('off')}>Off</button>
         <button className={`boost-btn${hb ? ' on' : ''}`} style={hb ? { '--heat': thermal(hb.temp) } : undefined}
@@ -94,6 +101,7 @@ function ModeBar({ state, notify }) {
         </p>
       )}
       {m === 'away' && <p className="mode-note">{awayText(state)}{state.presence?.auto ? ', switched on automatically because everyone is out. It switches back when someone is on their way home.' : state.awayUntil ? ` until ${fmtTime(state.awayUntil, state.timeZone, true)}.` : state.awayBack === 'home' ? ' until someone\'s home (from the phone alert).' : state.awayBack === 'near' ? ' until someone\'s nearly home (from the phone alert).' : ' until you switch back.'}</p>}
+      {m === 'manual' && <p className="mode-note">{manualText(state)}</p>}
       {m === 'off' && <p className="mode-note">Heating off. Rooms are kept above {deg(state.settings.frostTemp)} to stop pipes freezing.</p>}
       {boost && <BoostSheet state={state} onClose={() => setBoost(false)} notify={notify} />}
       {away && <AwaySheet lights={state.lighting?.groups > 0 && !state.lighting.paused} onClose={() => setAway(false)} onPick={(until) => { setAway(false); setMode('away', until); }} />}

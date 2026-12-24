@@ -223,10 +223,11 @@ export function createHeating({ client, dataDir, log, lightingSummary = () => nu
         || route('PUT', /^\/api\/zones\/([\w-]+)$/) || route('DELETE', /^\/api\/zones\/([\w-]+)$/)
         || route('PUT', /^\/api\/zones\/([\w-]+)\/schedule$/) || route('POST', /^\/api\/zones\/([\w-]+)\/override$/)
         || route('DELETE', /^\/api\/zones\/([\w-]+)\/override$/) || route('DELETE', /^\/api\/zones\/([\w-]+)\/learn$/)
+        || route('POST', /^\/api\/zones\/([\w-]+)\/manual$/)
         || route('DELETE', /^\/api\/zones\/([\w-]+)\/window$/) || route('POST', '/api/boost') || route('DELETE', '/api/boost')
         || route('POST', '/api/notify/test') || route('POST', '/api/childlock') || route('POST', /^\/api\/heatloss\/([\w-]+)\/dismiss$/) || route('POST', /^\/api\/thermo\/([\w-]+)\/dismiss$/);
       if (!known) return false;
-      if (engine.disabled && (/^\/api\/(mode|boost|childlock|notify\/test)$/.test(p) || /\/override$/.test(p))) {
+      if (engine.disabled && (/^\/api\/(mode|boost|childlock|notify\/test)$/.test(p) || /\/(override|manual)$/.test(p))) {
         return json(res, 409, { error: 'Heating is turned off in Home Control\'s settings.' }), true;
       }
 
@@ -239,6 +240,7 @@ export function createHeating({ client, dataDir, log, lightingSummary = () => nu
       else if ((m = p.match(/^\/api\/zones\/([\w-]+)\/schedule$/)) && req.method === 'PUT') engine.setSchedule(m[1], body);
       else if ((m = p.match(/^\/api\/zones\/([\w-]+)\/override$/)) && req.method === 'POST') engine.setOverride(m[1], body);
       else if ((m = p.match(/^\/api\/zones\/([\w-]+)\/override$/)) && req.method === 'DELETE') engine.clearOverride(m[1]);
+      else if ((m = p.match(/^\/api\/zones\/([\w-]+)\/manual$/)) && req.method === 'POST') engine.setRoomManual(m[1], !!body.on);
       else if ((m = p.match(/^\/api\/zones\/([\w-]+)\/learn$/)) && req.method === 'DELETE') engine.resetLearning(m[1]);
       else if ((m = p.match(/^\/api\/zones\/([\w-]+)\/window$/)) && req.method === 'DELETE') engine.resumeWindow(m[1]);
       else if (p === '/api/boost' && req.method === 'POST') engine.boostHouse(body);

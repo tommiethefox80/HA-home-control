@@ -14,7 +14,7 @@
 //
 // Reads sensor.home_heating and sensor.home_lighting, which Home Control 1.1+ writes.
 // Home Control 1.3+ copies this card into Home Assistant and keeps its dashboard resource current.
-const VERSION = '1.19.0';
+const VERSION = '1.20.0';
 const PENDING_MS = 10000; // how long to show a change as done before Home Assistant confirms it
 const STEP_WAIT = 500;    // wait this long after the last minus or plus press before sending
 
@@ -599,7 +599,7 @@ class HomeControlCard extends HTMLElement {
     const rooms = (a.rooms || []).filter((r) => r.enabled !== false);
     const title = this._config.title || 'Heating';
     const modeText = a.mode_text || st.state;
-    const pillStrong = a.mode === 'away' || a.mode === 'off';
+    const pillStrong = a.mode === 'away' || a.mode === 'off' || a.mode === 'manual';
     const rows = rooms.map((r) => {
       const c = thermal(r.target);
       return `<div class="room">

@@ -291,8 +291,19 @@ export class Engine extends EventEmitter {
     if (win && win.until > now) return { temp: this.s.frostTemp, source: 'window', until: win.until, sched };
     // its thermometer has stopped reporting, and the house setting (or no radiator readings to go by) says off
     if (this.rt.quiet?.[zone.id] && this.quietAction(zone) === 'off') return { temp: this.s.frostTemp, source: 'quiet', since: this.rt.quiet[zone.id].since, sched };
-    if (ov && ov.until > now) return { temp: ov.temp, source: ov.kind, until: ov.until, by: ov.by, via: ov.via, forever: !!ov.forever, sched };
-    if (this.rt.mode === 'away' && !(this.rt.awayUntil && this.rt.awayUntil <= now)) return { temp: this.awayTempFor(zone), source: 'away', until: this.rt.awayUntil, sched };
+    if (ov && ov.until > now) {
+      // just out of Manual, keeping its temperature until its next scheduled change: warming early
+      // for that change still happens
+      if (ov.fromManual && preheat && sched) {
+        const pre = this.#preheat(zone, sched, now);
+        if (pre && pre.temp > ov.temp) return { temp: pre.temp, source: 'preheat', until: pre.until, readyBy: pre.readyBy, sched };
+      }
+      return { temp: ov.temp, source: ov.kind, until: ov.until, by: ov.by, via: ov.via, forever: !!ov.forever, fromManual: !!ov.fromManual, sched };
+    }
+    // Away sits over Manual too: everyone's out
+    if (this.#awayAt(now)) return { temp: this.awayTempFor(zone), source: 'away', until: this.rt.awayUntil, sched };
+    const kept = this.isManual(zone) ? this.rt.manualTemps?.[zone.id] : null;
+    if (kept) return { temp: kept.temp, source: 'fixed', since: kept.at, by: kept.by || null, via: kept.via || null, sched };
     if (!sched) return { temp: this.s.frostTemp, source: 'no-schedule', sched };
     const pre = preheat ? this.#preheat(zone, sched, now) : null;
     if (pre) return { temp: pre.temp, source: 'preheat', until: pre.until, readyBy: pre.readyBy, sched };
@@ -300,6 +311,108 @@ export class Engine extends EventEmitter {
     const ease = this.#easeOff(zone, sched);
     if (ease != null) return { temp: sched.next.temp, source: 'ease-off', until: now + sched.next.inMinutes * 60000, early: ease, sched };
     return { temp: sched.temp, source: 'schedule', sched };
+  }
+
+  // ---- Manual: rooms stay at what they're set to until someone changes them ----
+  // The house's mode 'manual' puts every room in Manual; a room's own switch (rt.roomMode) puts one
+  // room in Manual ('manual'), or keeps one on its schedule while the house is in Manual ('schedule').
+  // rt.manualTemps[id] = { temp, at, by?, via? }: what a room in Manual is kept at.
+
+  isManual(zone) {
+    const own = this.rt.roomMode?.[zone.id];
+    return own === 'manual' || (this.rt.mode === 'manual' && own !== 'schedule');
+  }
+
+  #awayAt(now) {
+    return this.rt.mode === 'away' && !(this.rt.awayUntil && this.rt.awayUntil <= now);
+  }
+
+  /**
+   * What Manual keeps a room at when it starts: what the room is set to now (a hold or a change on
+   * its radiator, warming early, or its schedule). Away and Heating off sit over the rooms rather than
+   * being a room's own temperature, so they aren't kept; a boost or a snooze carries on over Manual.
+   */
+  #keepTemp(zone, now) {
+    for (let ov = this.rt.overrides[zone.id], i = 0; ov && i < 5; ov = ov.prev, i++) {
+      if (ov.until > now && (ov.kind === 'hold' || ov.kind === 'manual')) return ov.temp;
+    }
+    const sched = scheduledAt(zone.schedule, localWeekPosition(new Date(now), this.ha.timeZone));
+    if (!sched) return this.s.frostTemp;
+    const pre = this.#preheat(zone, sched, now);
+    return pre ? pre.temp : sched.temp;
+  }
+
+  // a room going into Manual: its holds and radiator changes become its Manual temperature
+  #stripHolds(id, now) {
+    const keep = (ov, depth = 0) => {
+      if (!ov || !(ov.until > now) || depth > 5) return null;
+      if (ov.kind === 'hold' || ov.kind === 'manual') return keep(ov.prev, depth + 1);
+      const prev = keep(ov.prev, depth + 1);
+      const { prev: _old, ...rest } = ov;
+      return prev ? { ...rest, prev } : rest;
+    };
+    const ov = keep(this.rt.overrides[id]);
+    if (ov) this.rt.overrides[id] = ov; else delete this.rt.overrides[id];
+  }
+
+  // a room's override ended by a change made in Manual (including its part of a house boost)
+  #dropOverride(id) {
+    const ov = this.rt.overrides[id];
+    if (!ov) return;
+    delete this.rt.overrides[id];
+    const hb = this.rt.houseBoost;
+    if (ov.group === 'house' && hb) {
+      hb.zones = hb.zones.filter((z) => z !== id);
+      if (!hb.zones.length) this.rt.houseBoost = null;
+    }
+  }
+
+  #enterManual(zone, now, temp = this.#keepTemp(zone, now)) {
+    (this.rt.manualTemps ||= {})[zone.id] = { temp, at: now };
+    this.#stripHolds(zone.id, now);
+    return temp;
+  }
+
+  /**
+   * A room leaving Manual for its schedule picks the schedule up at its next change: until then it
+   * stays at its Manual temperature (a hold, which still warms early for that change). Going to Away
+   * or Heating off, there's nothing to keep. Returns the hold, if one was needed.
+   */
+  #leaveManual(zone, now) {
+    const kept = this.rt.manualTemps?.[zone.id];
+    if (this.rt.manualTemps) delete this.rt.manualTemps[zone.id];
+    if (!kept || this.rt.mode === 'off' || this.#awayAt(now)) return null;
+    const sched = scheduledAt(zone.schedule, localWeekPosition(new Date(now), this.ha.timeZone));
+    if (!sched || Math.abs(sched.temp - kept.temp) < 0.05) return null;
+    const hold = { temp: kept.temp, until: this.#nextChangeAt(zone, now) || now + 2 * 3600000, kind: 'hold', by: 'Manual', fromManual: true };
+    const cur = this.rt.overrides[zone.id];
+    if (!cur || !(cur.until > now)) this.rt.overrides[zone.id] = hold;
+    else if (cur.kind === 'boost') cur.prev = cur.prev ? { ...hold, prev: cur.prev } : hold; // after the boost
+    else return null; // snoozed: the snooze carries on, then its schedule
+    return hold;
+  }
+
+  /** One room's Schedule / Manual switch. */
+  setRoomManual(zoneId, on) {
+    const zone = this.zones.find((z) => z.id === zoneId);
+    if (!zone) throw new Error('Unknown room');
+    const now = Date.now();
+    const was = this.isManual(zone);
+    const rm = (this.rt.roomMode ||= {});
+    if (on) { if (this.rt.mode === 'manual') delete rm[zone.id]; else rm[zone.id] = 'manual'; }
+    else if (this.rt.mode === 'manual') rm[zone.id] = 'schedule';
+    else delete rm[zone.id];
+    if (!was && on) {
+      const temp = this.#enterManual(zone, now);
+      this.emit('learn-end', { item: zone.id });
+      this.note(`${zone.name}: Manual, kept at ${temp}° until it's changed`);
+    } else if (was && !on) {
+      const kept = this.rt.manualTemps?.[zone.id];
+      const hold = this.#leaveManual(zone, now);
+      this.note(`${zone.name}: back to its schedule${hold ? `, staying at ${kept.temp}° until its next change (${this.#fmtTime(hold.until)})` : ''}`);
+    }
+    this.store.save();
+    this.requestTick(100);
   }
 
   /** Why a room started or stopped heating, for Activity. */
@@ -322,6 +435,7 @@ export class Engine extends EventEmitter {
         case 'boost': why = `boosted to ${d(t.temp)} until ${clock(t.until)} (${d(current)} now)`; break;
         case 'hold': why = `held at ${d(t.temp)} until ${clock(t.until)} (${d(current)} now)`; break;
         case 'manual': why = `changed on ${t.by || 'the radiator'} to ${d(t.temp)} (${d(current)} now)`; break;
+        case 'fixed': why = `kept at ${d(t.temp)} in Manual (${d(current)} now)`; break;
         case 'snooze': why = `${d(current)} is below its snooze temperature of ${d(t.temp)}`; break;
         case 'away': why = `${d(current)} is below Away's ${d(t.temp)}`; break;
         case 'off': why = `${d(current)} is below frost protection (${d(t.temp)})`; break;
@@ -1243,6 +1357,10 @@ export class Engine extends EventEmitter {
       easeOffMinutes: t.sched?.next && t.sched.next.temp < t.sched.temp ? this.easeOffMinutes(zone, t.sched.temp, { always: true }) : null,
       id: zone.id, name: zone.name, icon: zone.icon || 'room', enabled: zone.enabled,
       current, target: t.temp, source: t.source, until: t.until || null, by: t.by || null, via: t.via || null, forever: !!t.forever,
+      since: t.since || null, fromManual: !!t.fromManual,
+      // Manual: on (its own switch or the house's), its own switch ('manual', 'schedule' or null), and what it's kept at
+      manual: this.isManual(zone), manualOwn: this.rt.roomMode?.[zone.id] || null,
+      manualTemp: this.isManual(zone) ? this.rt.manualTemps?.[zone.id]?.temp ?? null : null,
       snoozedUnder: this.#snoozeUnder(zone.id, now) ? true : false,
       scheduled: t.sched, calling, trvs, sensor: zone.sensor || null, warnings,
       thermometer: zone.sensor ? {
@@ -1611,11 +1729,14 @@ export class Engine extends EventEmitter {
     if (/child_?lock/i.test(id)) this.requestTick(200);
     else if (zone || id === this.s.boiler.entity) this.requestTick(1500);
     if (!zone || !ns || !os || !(zone.trvs || []).includes(id)) return;
-    if (!this.s.respectManualChanges || this.rt.mode === 'off') return;
+    if (this.rt.mode === 'off') return;
+    const now = Date.now();
+    // in Manual a change by hand is always what the room is kept at, whatever the setting says
+    const manual = this.isManual(zone) && !this.#awayAt(now);
+    if (!this.s.respectManualChanges && !manual) return;
     const nt = num(ns.attributes?.temperature);
     const ot = num(os.attributes?.temperature);
     if (nt == null || ot == null || nt === ot) return;
-    const now = Date.now();
     const last = this.lastCmd.get(id);
     if (last && last.temp === nt) return;                              // our own command landing
     if (id === this.s.boiler.entity && (nt === this.s.boiler.onTemp || nt === this.s.boiler.offTemp)) return;
@@ -1624,9 +1745,19 @@ export class Engine extends EventEmitter {
     if ((this.recent.get(id) || []).some((r) => r.temp === nt && now - r.at < grace)) return; // a late report of an earlier command
     const t = this.targetFor(zone, now);
     if (Math.abs(t.temp - nt) < 0.05) return;
+    const via = this.whoChanged(ns.context);
+    if (manual) {
+      // the room's new Manual temperature, for as long as it's in Manual (it ends a boost or snooze)
+      (this.rt.manualTemps ||= {})[zone.id] = { temp: nt, at: now, by: this.#name(id), via };
+      this.#dropOverride(zone.id);
+      this.lastCmd.set(id, { temp: nt, at: now });
+      this.store.save();
+      this.note(`${zone.name}: ${this.#name(id)} changed to ${nt}° ${via} (it was ${ot}°) — Manual keeps it there`);
+      this.requestTick(200);
+      return;
+    }
     const until = this.#nextChangeAt(zone, now) || now + 2 * 3600000;
     const snz = this.#snoozeUnder(zone.id, now);
-    const via = this.whoChanged(ns.context);
     this.rt.overrides[zone.id] = { temp: nt, until, kind: 'manual', by: this.#name(id), via, ...(snz ? { prev: snz } : {}) };
     this.lastCmd.set(id, { temp: nt, at: now });
     this.store.save();
@@ -1688,6 +1819,15 @@ export class Engine extends EventEmitter {
     if (kind === 'snooze') return this.#snooze(zone, { temp, minutes, forever }, now);
     const t = Math.round(Number(temp) * 2) / 2;
     if (!Number.isFinite(t) || t < 5 || t > 30) throw new Error('Temperature must be 5–30°');
+    // in Manual, setting a temperature (not a timed boost) is the room's new Manual temperature
+    if (!minutes && this.isManual(zone) && !this.#awayAt(now) && this.rt.mode !== 'off') {
+      (this.rt.manualTemps ||= {})[zone.id] = { temp: t, at: now };
+      this.#dropOverride(zone.id);
+      this.store.save();
+      this.note(`${zone.name}: set to ${t}°, kept there in Manual`);
+      this.requestTick(100);
+      return;
+    }
     let until;
     if (minutes) until = now + Math.min(Number(minutes), 7 * 24 * 60) * 60000;
     else if (untilNext) until = this.#nextChangeAt(zone, now) || now + 2 * 3600000;
@@ -1695,7 +1835,7 @@ export class Engine extends EventEmitter {
     const snz = this.#snoozeUnder(zone.id, now); // a hold or boost on a snoozed room goes back to the snooze after
     this.rt.overrides[zone.id] = { temp: t, until, kind: kind || (minutes ? 'boost' : 'hold'), ...(snz ? { prev: snz } : {}) };
     this.store.save();
-    if (this.rt.mode === 'auto') this.emit('learn', { item: zone.id, at: now, value: t, base: scheduledTemp(zone, now, this.ha.timeZone), until, src: 'app' });
+    if (this.rt.mode === 'auto' && !this.isManual(zone)) this.emit('learn', { item: zone.id, at: now, value: t, base: scheduledTemp(zone, now, this.ha.timeZone), until, src: 'app' });
     this.note(`${zone.name}: set to ${t}° until ${this.#fmtTime(until)}`);
     this.requestTick(100);
   }
@@ -1784,13 +1924,18 @@ export class Engine extends EventEmitter {
         if (!hb.zones.length) this.rt.houseBoost = null;
       }
       this.store.save();
-      this.note(`${zone.name}: back to ${this.rt.mode === 'away' ? 'Away' : 'schedule'}${ov.group === 'house' ? ' (left the house boost)' : ''}`);
+      const to = this.rt.mode === 'away' ? 'Away' : this.isManual(zone) ? `its Manual ${this.rt.manualTemps?.[zone.id]?.temp ?? ''}°` : 'schedule';
+      this.note(`${zone.name}: back to ${to}${ov.group === 'house' ? ' (left the house boost)' : ''}`);
     }
     this.requestTick(100);
   }
 
   setMode(mode, until, { by = 'user', why = '' } = {}) {
-    if (!['auto', 'away', 'off'].includes(mode)) throw new Error('Bad mode');
+    if (!['auto', 'manual', 'away', 'off'].includes(mode)) throw new Error('Bad mode');
+    const now = Date.now();
+    // Manual keeps what each room is set to now, so work that out before holds are cleared
+    const wasManual = new Set(this.zones.filter((z) => this.isManual(z)).map((z) => z.id));
+    const keep = mode === 'manual' ? Object.fromEntries(this.zones.filter((z) => !wasManual.has(z.id)).map((z) => [z.id, this.#keepTemp(z, now)])) : {};
     const pr = (this.rt.presence ||= { emptySince: null, suppress: false });
     this.rt.presenceAway = by === 'presence' && mode === 'away';
     if (by !== 'presence') {
@@ -1808,9 +1953,15 @@ export class Engine extends EventEmitter {
     for (const z of this.zones) { const snz = this.#snoozeUnder(z.id); if (snz) kept[z.id] = snz; }
     this.rt.overrides = kept;
     this.rt.houseBoost = null;
+    // a room's own "Schedule" while the house was in Manual ends with the house's mode; a room's own Manual stays
+    for (const [id, v] of Object.entries(this.rt.roomMode || {})) if (v === 'schedule') delete this.rt.roomMode[id];
+    for (const z of this.zones) {
+      if (this.isManual(z)) { if (!this.rt.manualTemps?.[z.id]) this.#enterManual(z, now, keep[z.id]); }
+      else if (wasManual.has(z.id)) this.#leaveManual(z, now); // back on its schedule from its next change
+    }
     this.store.save();
     this.emit('learn-end', { item: null });
-    const label = { auto: 'Schedules', away: 'Away', off: 'Heating off (frost protection)' }[mode];
+    const label = { auto: 'Schedules', manual: 'Manual', away: 'Away', off: 'Heating off (frost protection)' }[mode];
     this.note(`Mode: ${label}${this.rt.awayUntil ? ` until ${this.#fmtTime(this.rt.awayUntil)}` : ''}${by === 'presence' ? ` (automatic: ${why})` : by === 'phone' ? ` (${why})` : ''}`);
     this.requestTick(100);
   }
@@ -1858,6 +2009,8 @@ export class Engine extends EventEmitter {
     const z = this.zones.find((x) => x.id === id);
     this.store.data.zones = this.zones.filter((x) => x.id !== id);
     delete this.rt.overrides[id];
+    if (this.rt.roomMode) delete this.rt.roomMode[id];
+    if (this.rt.manualTemps) delete this.rt.manualTemps[id];
     this.calling.delete(id);
     if (z) this.note(`Removed room ${z.name}`);
     this.store.save();

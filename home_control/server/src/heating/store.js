@@ -50,7 +50,9 @@ const DEFAULTS = () => ({
   },
   zones: [],
   runtime: {
-    mode: 'auto',          // auto | away | off
+    mode: 'auto',          // auto | manual | away | off
+    roomMode: {},          // zoneId -> 'manual' (this room in Manual) | 'schedule' (on schedule while the house is in Manual)
+    manualTemps: {},       // zoneId -> { temp, at, by?, via? }: what a room in Manual is kept at
     awayUntil: null,
     overrides: {},         // zoneId -> { temp, until, kind, by, group?, prev? }
     houseBoost: null,      // { temp, until, zones, started } while a house boost runs

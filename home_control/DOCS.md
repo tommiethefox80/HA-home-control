@@ -101,7 +101,7 @@ Settings → General → **Home Assistant entities** makes your lighting groups,
 | `climate.home_control_<room>` (one for each heating room) | A temperature holds until the room's next scheduled change. **Off** snoozes the room (at the frost temperature) until it's turned back on; **Heat** puts it back on its schedule. Shows the room's temperature, what it's aiming for and whether it's heating, and its humidity if it has a humidity sensor. |
 | `scene.home_control_<scene>` | Runs a lighting scene. |
 | `switch.home_control_away` | Away for the whole house; off goes back to the schedules. |
-| `select.home_control_heating_mode` | Schedules, Away or Heating off. |
+| `select.home_control_heating_mode` | Schedules, Manual, Away or Heating off. |
 
 Each group and each room is a device in Home Assistant, named in full ("Lounge lights", "Lounge heating") and put in the area with the same name if there is one, so a room's lights and heating sit together there. A group whose name already says it's lights ("Christmas lights", "Bed lamp") keeps its name. Scenes are named just as they are here ("Film night"); Away and the heating mode are on a "Home Control" device ("Home Control Away"). Renaming a group or room here renames it in Home Assistant too. Choose which of these to make on the same page.
 
@@ -117,7 +117,7 @@ The app keeps these sensors up to date in Home Assistant, for dashboards, automa
 
 | Sensor | State | Attributes |
 |---|---|---|
-| `sensor.home_heating` | Schedules, Away or Off | `boiler` ("Boiler resting, next on about 22:05"), `boiler_on`, `boiler_next` and `boiler_next_rooms` (when it should next fire, and for which rooms), `boiler_until` (while it's on, about when it'll be done), `boiler_today` ("1h 30m"), `boiler_today_minutes`, `boiler_fires_today`, `mode_text`, `boost`, `attention`, and `rooms`: each room's `name`, `temp`, `target`, `calling`, `status`, `next` ("Next heat about 22:05"), `next_why` ("as it cools to 20.7°"), `next_heat` and `heating_until` (times), and for rooms with a humidity sensor `humidity` (%), `damp` (`fine`, `watch` or `mould`, from the last week) and `condensation` (true when the windows are likely running wet) |
+| `sensor.home_heating` | Schedules, Manual, Away or Off | `boiler` ("Boiler resting, next on about 22:05"), `boiler_on`, `boiler_next` and `boiler_next_rooms` (when it should next fire, and for which rooms), `boiler_until` (while it's on, about when it'll be done), `boiler_today` ("1h 30m"), `boiler_today_minutes`, `boiler_fires_today`, `mode_text`, `boost`, `attention`, and `rooms`: each room's `name`, `temp`, `target`, `calling`, `status`, `next` ("Next heat about 22:05"), `next_why` ("as it cools to 20.7°"), `next_heat` and `heating_until` (times), and for rooms with a humidity sensor `humidity` (%), `damp` (`fine`, `watch` or `mould`, from the last week) and `condensation` (true when the windows are likely running wet) |
 | `binary_sensor.home_boiler` | on while the boiler is firing | |
 | `sensor.home_boiler_today` | minutes the boiler has run today (resets at midnight; Home Assistant keeps daily statistics) | `fires`: how many times it started |
 | `sensor.home_boiler_next` | when the boiler should next fire (a timestamp; unknown while it's on, or if nothing needs heat in the next 24 hours) | `rooms`, `reason` ("as it cools to 20.7°"), `on_until` (while it's on) |
@@ -303,6 +303,16 @@ Whenever a room is boosted, held, or was changed on the radiator, its card shows
 
 On a clean stop (update, restart, uninstall) the add-on puts Hive devices back into Hive's own schedule mode, so the thermostat is never left stuck at 30°. Zigbee valves without a schedule mode keep their last temperature. If the whole machine loses power, devices keep their last setting until it's back. Lights and sockets are always left exactly as they are; if a scheduled change was missed while the app was stopped, it catches up on start.
 
+## Manual
+
+**Manual**, next to Schedules, Away and Off, leaves every room at the temperature it has now and ignores the schedules until someone changes a room: with − / + on its card, on its radiator, or from Home Assistant. A change made in Manual stays until the next change (there's no "until the next scheduled time"). Switching from Away or Off, each room starts at its own temperature for now (its schedule's, or a hold), not Away's or frost protection's.
+
+Back on **Schedules**, each room keeps its Manual temperature until its next scheduled change, then follows its schedule. The card says "Kept at 21° from Manual until 22:00, then its schedule", and **Back to schedule** goes to the schedule straight away. Warming early for that next change still happens.
+
+**One room:** tap the room's name and use the **Schedule / Manual** switch at the top. A room in its own Manual shows "Manual, kept at 21°" with **Back to schedule** on its card, and stays in Manual when the house goes to Away or Off and back (Away comes first while it lasts). While the whole house is in Manual, switching a room to **Schedule** keeps just that room on its schedule, until the house's mode changes.
+
+Boost and Snooze work as usual on top of Manual and hand back to the Manual temperature afterwards. A house boost does too. Open-window pauses and a thermometer that stops reporting still apply. Away automatically doesn't switch the house to Away while it's in Manual, and changes made in Manual aren't used to suggest schedule changes.
+
 ## Snooze a room
 
 To stop heating a room for a while, say a spare room nobody's using, tap the room's name and choose **Snooze**. Pick how long (2 hours, 6 hours, 1 day, 2 days, 1 week, or any number of hours or days up to 90 days), or **Until I turn it back on**. The room ignores its schedule and is kept at the frost protection temperature (7° unless you've changed it), or whatever you set under **Keep it at**.
@@ -311,7 +321,7 @@ The card shows "Snoozed at 7° until Wed 19:00" and a **Back to schedule** butto
 
 ## Boost the house
 
-The **Boost** button next to Schedules, Away and Off warms several rooms at once for a while. It opens with the temperature and length from **Settings → Heating → Temperatures** (22° and 30 minutes to start with) and every room ticked. Untick any rooms you want left alone, adjust the temperature or length, and press **Boost**.
+The **Boost** button next to Schedules, Manual, Away and Off warms several rooms at once for a while. It opens with the temperature and length from **Settings → Heating → Temperatures** (22° and 30 minutes to start with) and every room ticked. Untick any rooms you want left alone, adjust the temperature or length, and press **Boost**.
 
 While it runs, the button shows the time left. When it ends, or when you press **Stop boost**, each room goes back to exactly what it was doing before: its schedule, or a hold or boost it already had if that hasn't run out. Changing the whole-house mode cancels a boost, and you can't boost while the heating is Off. If someone turns a radiator by hand during a boost, that room keeps their setting instead.
 

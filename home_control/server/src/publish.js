@@ -1,5 +1,5 @@
 // Puts a summary of the heating and the lighting into Home Assistant, for dashboards:
-//   sensor.home_heating    state: Schedules / Away / Off; attributes: boiler, every room
+//   sensor.home_heating    state: Schedules / Manual / Away / Off; attributes: boiler, every room
 //   binary_sensor.home_boiler   on while the boiler is firing (device_class heat)
 //   sensor.home_boiler_today    minutes the boiler has run today
 //   sensor.home_boiler_next     when the boiler should next fire (a prediction; unknown while it's on)
@@ -9,7 +9,7 @@
 // They're written with Home Assistant's REST API (POST /api/states/…), so they aren't
 // saved by Home Assistant itself: they're written again whenever it (re)connects.
 
-const MODE_NAME = { auto: 'Schedules', away: 'Away', off: 'Off' };
+const MODE_NAME = { auto: 'Schedules', manual: 'Manual', away: 'Away', off: 'Off' };
 const LIGHT_MODE_NAME = { schedule: 'Schedules', away: 'Away' };
 
 const deg = (t) => (t == null ? '–' : `${Number(t).toFixed(1).replace(/\.0$/, '')}°`);
@@ -59,7 +59,8 @@ function baseStatus(z, tz) {
     case 'ease-off': return `Easing off early for ${deg(z.target)} at ${at(next)}`;
     case 'window': return `Window open? Heating paused until ${clock(z.until, tz)}`;
     case 'quiet': return `Thermometer not reporting: heating off, frost protection at ${deg(z.target)}`;
-    case 'hold': return `Held at ${deg(z.target)} until ${clock(z.until, tz)}`;
+    case 'hold': return z.fromManual ? `Kept at ${deg(z.target)} from Manual until ${clock(z.until, tz)}, then its schedule` : `Held at ${deg(z.target)} until ${clock(z.until, tz)}`;
+    case 'fixed': return `Manual, kept at ${deg(z.target)}`;
     case 'manual': return `Changed on ${z.by || 'the radiator'} to ${deg(z.target)} until ${clock(z.until, tz)}`;
     case 'snooze': return `Snoozed at ${deg(z.target)} ${z.forever ? 'until you turn it back on' : `until ${clock(z.until, tz)}`}`;
     case 'away': return `Away mode, kept at ${deg(z.target)}`;

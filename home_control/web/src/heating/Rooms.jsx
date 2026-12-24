@@ -24,7 +24,10 @@ export function statusLine(z, tz) {
     case 'ease-off': return <>Easing off early for <b>{deg(z.target)}</b> at {at(next)}</>;
     case 'window': return <>Window open? Heating paused until {fmtTime(z.until, tz)}</>;
     case 'quiet': return <>Thermometer not reporting: heating off, frost protection at {deg(z.target)}</>;
-    case 'hold': return <>Held at <b>{deg(z.target)}</b> until {fmtTime(z.until, tz)}</>;
+    case 'hold': return z.fromManual
+      ? <>Kept at <b>{deg(z.target)}</b> from Manual until {fmtTime(z.until, tz)}, then its schedule</>
+      : <>Held at <b>{deg(z.target)}</b> until {fmtTime(z.until, tz)}</>;
+    case 'fixed': return <>Manual, kept at <b>{deg(z.target)}</b>{z.by ? <> (set on {z.by})</> : null}</>;
     case 'manual': return <>Changed on {z.by || 'the radiator'} to <b>{deg(z.target)}</b> until {fmtTime(z.until, tz)}</>;
     case 'snooze': return <>Snoozed at <b>{deg(z.target)}</b> {z.forever ? 'until you turn it back on' : `until ${fmtUntil(z.until, tz)}`}</>;
     case 'away': return <>Away mode, kept at <b>{deg(z.target)}</b></>;
@@ -116,6 +119,7 @@ export const isOverridden = (z) => ['boost', 'hold', 'manual', 'snooze'].include
 
 // what "Back to schedule" returns the room to (Away still applies if the house is in Away)
 function backTo(z, state) {
+  if (z.manual && state.mode !== 'away') return { label: 'Back to Manual', temp: z.manualTemp, done: 'back on its Manual temperature' };
   return state.mode === 'away'
     ? { label: 'Back to Away', temp: z.awayTemp ?? state.settings.awayTemp, done: 'back on Away' }
     : { label: 'Back to schedule', temp: z.scheduled?.temp, done: 'back on schedule' };
@@ -130,7 +134,9 @@ function RoomCard({ z, state, onOpen, notify, today }) {
   const target = pending ?? z.target;
   const locked = state.mode === 'off' || !z.enabled;
   const back = backTo(z, state);
-  const showBack = !locked && (pending != null || isOverridden(z));
+  const showBack = !locked && (pending != null ? !z.manual : isOverridden(z));
+  // a room's own Manual (not the house's): one press puts it back on its schedule
+  const ownManual = !locked && z.manual && z.manualOwn === 'manual' && state.mode !== 'away' && !showBack;
 
   useEffect(() => { if (pending != null && Math.abs(pending - z.target) < 0.01) setPending(null); }, [z.target, pending]);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -157,6 +163,12 @@ function RoomCard({ z, state, onOpen, notify, today }) {
     finally { setClearing(false); }
   };
 
+  const toSchedule = async () => {
+    setClearing(true);
+    try { await api(`zones/${z.id}/manual`, 'POST', { on: false }); notify(`${z.name} is back on its schedule, from its next change`); }
+    catch (e) { notify(e.message, true); } finally { setClearing(false); }
+  };
+
   return (
     <article className={`room scrub-area${z.enabled ? '' : ' disabled'}`} style={{ '--heat': thermal(target) }}>
       <button className="room-name" onClick={onOpen} aria-label={`${z.name}: details and boost`}>
@@ -172,11 +184,16 @@ function RoomCard({ z, state, onOpen, notify, today }) {
       </div>
       {locked ? <div /> : <Stepper value={target} onChange={nudge} label={`${z.name} target`} />}
       <div className="status">
-        <span>{pending != null ? <>Holding <b>{deg(pending)}</b> until the next scheduled change</> : statusLine(z, tz)}</span>
+        <span>{pending != null ? (z.manual ? <>Keeping <b>{deg(pending)}</b> in Manual</> : <>Holding <b>{deg(pending)}</b> until the next scheduled change</>) : statusLine(z, tz)}</span>
         {showBack && (
           <button className="to-schedule" disabled={clearing} onClick={backToSchedule}
             aria-label={`${z.name}: ${back.label}${back.temp != null ? `, ${deg(back.temp)}` : ''}`}>
             <Icon.undo />{back.label}
+          </button>
+        )}
+        {ownManual && (
+          <button className="to-schedule" disabled={clearing} onClick={toSchedule} aria-label={`${z.name}: back to its schedule`}>
+            <Icon.undo />Back to schedule
           </button>
         )}
       </div>
@@ -263,6 +280,28 @@ function QuietThermometer({ z, tz, onClose }) {
   );
 }
 
+/** One room's Schedule / Manual switch (the house's Manual is on the mode bar). */
+function RoomMode({ z, state, run, busy }) {
+  const set = (on) => {
+    if (on === z.manual) return;
+    run(() => api(`zones/${z.id}/manual`, 'POST', { on }), on ? `${z.name}: Manual` : `${z.name} is back on its schedule, from its next change`);
+  };
+  const houseManual = state.mode === 'manual';
+  return (
+    <>
+      <div className="modes room-mode" role="group" aria-label={`${z.name}: schedule or manual`}>
+        <button aria-pressed={!z.manual} disabled={busy} onClick={() => set(false)}>Schedule</button>
+        <button aria-pressed={z.manual} disabled={busy} onClick={() => set(true)}>Manual</button>
+      </div>
+      <p className="mode-note">
+        {z.manual
+          ? <>{houseManual && z.manualOwn !== 'manual' ? 'The house is in Manual: ' : ''}{z.name} stays at {deg(z.manualTemp ?? z.target)} until you change it, here or on its radiator{state.mode === 'away' ? ' (Away comes first while it lasts)' : ''}. Back on Schedule, it picks up its schedule at its next change.</>
+          : houseManual ? <>The rest of the house is in Manual; {z.name} follows its schedule.</> : <>Manual keeps {z.name} at its temperature until you change it, ignoring its schedule.</>}
+      </p>
+    </>
+  );
+}
+
 function RoomSheet({ z, state, onClose, notify }) {
   const [boostTemp, setBoostTemp] = useState(Math.max(21, Math.ceil(z.target + 1)));
   const [busy, setBusy] = useState(false);
@@ -282,6 +321,7 @@ function RoomSheet({ z, state, onClose, notify }) {
       <h2>{z.name}</h2>
       <p className="lede">{deg(z.current)} now. {statusLine(z, tz)}{z.source === 'manual' && z.via ? ` (${z.via})` : ''}.{waitWhy(z) ? ` ${waitWhy(z)}` : z.coasting ? ` Heat stopped at ${deg(z.stopAt)}; it's still warming from the radiators' leftover heat.` : ''}</p>
       {nextWhy(z, tz, state.extras?.outside?.now) && <p className="lede next-why"><Icon.clock />{nextWhy(z, tz, state.extras?.outside?.now)}</p>}
+      {!blocked && z.enabled && <RoomMode z={z} state={state} run={run} busy={busy} />}
       {overridden && !blocked && (
         <div className="actions back-row">
           <button className="btn primary" disabled={busy} onClick={cancel}>
